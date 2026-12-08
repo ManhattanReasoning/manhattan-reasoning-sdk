@@ -1,5 +1,12 @@
 # HFT UDP echo
 
+> **Credit:** the UDP echo core, its design and its original testbench are
+> the work of [**@sumit-git-hub-design**](https://github.com/sumit-git-hub-design),
+> from [`HFT/eth_udp_echo`](https://github.com/sumit-git-hub-design/HFT/tree/main/eth_udp_echo).
+> This example adds only the harness that runs it on a board. The core is
+> not copied here: it is downloaded from their repository when you run the
+> example.
+
 Verify a 2-cycle UDP echo core on real silicon, with the open toolchain
 (yosys + nextpnr, no Vivado). The core is
 [`eth_udp_echo`](https://github.com/sumit-git-hub-design/HFT/tree/main/eth_udp_echo),
