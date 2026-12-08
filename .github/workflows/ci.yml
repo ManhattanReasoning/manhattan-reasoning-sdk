@@ -32,6 +32,9 @@ jobs:
         # numpy for the bert_ffn tiling/quantization tests, amaranth for the
         # sim tests.
         run: pip install -e ".[dev]" numpy amaranth
+      - name: Install Verilator
+        # For examples/hft_udp_echo's Verilog simulation (it skips without it).
+        run: sudo apt-get update && sudo apt-get install -y verilator
       - name: Tests
         run: pytest examples
       - name: Firmware framing tests (C)
