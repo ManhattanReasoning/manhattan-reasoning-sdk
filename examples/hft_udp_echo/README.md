@@ -227,6 +227,39 @@ in-SoC figure.
 
 The user clock defaults to 50 MHz, well inside that.
 
+## Clock sweep
+
+`clock_sweep.py` builds once at a chosen user clock and timing target, runs
+the bench 3 times, then uses `app.reclock()` to step the *same* bitstream up
+through every faster rate its PLL reaches (no rebuild), stopping at the first
+failure:
+
+```bash
+python examples/hft_udp_echo/clock_sweep.py 150        # build for 150 MHz
+python examples/hft_udp_echo/clock_sweep.py 200 120    # placed for 120, run at 200
+```
+
+Results on live boards (2026-12-08), 3 bench runs per point:
+
+| Built for (timing target) | Run at | Result |
+| --- | --- | --- |
+| 150 MHz | 150 MHz | PASS 3/3 |
+| 200 MHz | 200 MHz | PASS 3/3 |
+| 120 MHz | 120 → 150 → 200 MHz, reclocked | PASS 3/3 at each |
+| 120 MHz, a second build | 120 → 150 MHz, reclocked | PASS 3/3 at each |
+| same second build | 200 MHz, reclocked | FAIL 0/3, corrupted bytes |
+| 120 MHz, built at 200 MHz | 200 MHz | FAIL 0/3, corrupted bytes |
+
+- **Built for the clock it runs at, it passes up to 200 MHz**, the platform's
+  maximum user clock (the server refuses anything above 200 MHz). At
+  200 MHz the 2-cycle latency is 10 ns, first byte in to first byte out.
+- **Overclocking is per build.** Placed for 120 MHz and run at 200 MHz (67%
+  over), one build out of three still passed; the other two returned
+  corrupted frames. Builds with the same constraint land differently on the
+  chip and have different slack.
+- **Latency never changes**: 2 cycles in every run, passing or failing. What
+  breaks when overclocked is the data, not the timing of the output.
+
 ## Limitations
 
 - **No real Ethernet.** The board's LAN8720 PHY belongs to the control
@@ -234,10 +267,9 @@ The user clock defaults to 50 MHz, well inside that.
   is a loopback through BRAM: it checks the core's logic, latency and
   full-rate behaviour on silicon, at the user clock, not at 10G line rate
   and not with a MAC.
-- **Clock.** The core was written for 156.25 MHz. On silicon it runs at
-  the build's user clock (50 MHz by default); the latency in cycles is the
-  same. P&R above suggests a build with `--sys-clk` up to about 150 MHz
-  would close, but this example doesn't do it.
+- **Clock.** The core was written for 156.25 MHz. `client_sdk.py` runs at
+  the default 50 MHz user clock; pass `--sys-clk` to `mrg run`, or use
+  `clock_sweep.py`, to go up to 200 MHz (see Clock sweep).
 - **Only what the core does.** Frames must be 60-1514 bytes with no gaps
   inside a frame (the core has no `tready` and restarts its beat count on
   a gap). Runts and VLAN-tagged frames aren't in the frame set.
@@ -249,6 +281,8 @@ The user clock defaults to 50 MHz, well inside that.
 
 - `design.v`: `udp_echo_bench`, the wrapper above
 - `client_sdk.py`: the `mrg run` app (load, run, read back, check)
+- `clock_sweep.py`: build at one clock, then reclock and rerun up to the
+  first failure
 - `udp_frames.py`: frame builders, beat packing, the reference model and
   the checker
 - `udp_echo_core.py`: fetches the pinned core into `third_party/`
