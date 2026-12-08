@@ -179,11 +179,17 @@ def test_full_buffer_back_to_back(sim):
 # --- local synth report ------------------------------------------------------------
 
 
-def test_synth_infers_block_ram():
+def test_synth_infers_block_ram(tmp_path):
     mrg = pytest.importorskip("manhattan_reasoning_gym")
     try:
-        core_mod.ensure(quiet=True)
-        rep = mrg.build.synth(_HERE / "design.v")
+        core = core_mod.ensure(quiet=True)
+        # mrg.build.synth takes one file (mrg run bundles the core by itself),
+        # so synthesize the wrapper and the core concatenated.
+        single = tmp_path / "design.v"
+        single.write_text(
+            (_HERE / "design.v").read_text() + "\n" + Path(core).read_text()
+        )
+        rep = mrg.build.synth(single)
     except (mrg.build.SandboxUnavailableError, core_mod.CoreUnavailable) as exc:
         pytest.skip(str(exc))
     assert rep.ok and rep.scope == "core"
