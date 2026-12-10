@@ -8,12 +8,12 @@ import sys
 import threading
 import time
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import requests
 
-from . import _client, _credentials, _docker, _progress, _transport
+from . import _client, _credentials, _docker, _progress, _transport, _vga, _wire
 
 # All App instances created at module import time are registered here so the
 # CLI can discover them without the user needing to export anything explicitly.
@@ -339,6 +339,11 @@ class App:
         self._bundle: bytes | None = None  # likewise: multi-file source bundle
         self._programmed = session is not None
         self._connection: _transport.Transport | None = None
+        # Live viewers (show()) reading over this App's connection; closed
+        # before the session is released.
+        self._viewers: list = []
+        # (session_id, FirmwareInfo) once firmware_info() has asked the board.
+        self._firmware_info: tuple | None = None
         _registry.append(self)
 
     def local_entrypoint(self) -> Callable:
@@ -380,6 +385,137 @@ class App:
         self._ensure_programmed()
         words = [value] if isinstance(value, int) else value
         self._open_connection().write(addr, words, fixed_address=fixed_address)
+
+    def firmware_info(self) -> _wire.FirmwareInfo:
+        """What the board's firmware can do: protocol ``version`` and the
+        bulk-read ops (``sweep``, ``sweep_dirty``, ``read_fifo``).
+
+        Asked once per session (one small request; firmware from before these
+        ops answers it with an error, which reads as version 1, no bulk ops).
+        ``frames()`` and ``read_fifo()`` use it to pick the fast path or the
+        fallback, so you rarely need it yourself.
+        """
+        self._ensure_programmed()
+        cached = self._firmware_info
+        if cached is not None and cached[0] == self.session_id:
+            return cached[1]
+        conn = self._open_connection()
+        if isinstance(conn, _transport.WebSocketTransport):
+            raw = conn.transact_raw(_wire.info_request(), "the firmware info probe")
+            info = _wire.FirmwareInfo.from_response(raw)
+        else:
+            info = _wire.FirmwareInfo()  # HTTP jobs carry only reads and writes
+        self._firmware_info = (self.session_id, info)
+        return info
+
+    def read_fifo(self, addr: int, count: int) -> list[int]:
+        """Read the register at byte address ``addr`` ``count`` times.
+
+        For a FIFO's pop port (or any register whose read moves on to the
+        next value): ``read(addr, count)`` would read ``count`` *different*
+        registers. With firmware that has the FIFO-read op it is one request
+        of any length (up to 16M words); otherwise the reads are pipelined,
+        one word per request, which is still far faster than a loop of
+        ``read()`` calls.
+        """
+        if count < 1:
+            raise ValueError("count must be at least 1")
+        self._ensure_programmed()
+        conn = self._open_connection()
+        if not isinstance(conn, _transport.WebSocketTransport):
+            return [conn.read(addr, 1)[0] for _ in range(count)]
+        what = f"FIFO read of {count} words at {addr:#x}"
+        if self.firmware_info().read_fifo:
+            raw = conn.transact_raw(_wire.read_fifo_request(addr, count), what)
+            resp = _wire.WishboneResponse.from_bytes(raw)
+            if not resp.ok:
+                raise RuntimeError(f"{what} failed")
+            return resp.data
+        one = _wire.WishboneRequest(
+            op=_wire.WishboneOp.READ, address=addr, count=1
+        ).to_bytes()
+        out = []
+        for raw in conn.iter_many((one for _ in range(count)), 16):
+            resp = _wire.WishboneResponse.from_bytes(raw)
+            if not resp.ok:
+                raise RuntimeError(f"{what} failed")
+            out.append(resp.data[0])
+        return out
+
+    def frames(
+        self,
+        layout: _vga.VgaLayout | None = None,
+        *,
+        mode: str = "dirty",
+        depth: int = 2,
+        count: int | None = None,
+        max_fps: float | None = None,
+    ) -> Iterator[_vga.Frame]:
+        """Yield frames of the design's framebuffer, as fast as they come.
+
+        ``layout`` says where the framebuffer is; by default it is read from
+        an ``mrw_vga_adapter`` at byte 0x300 (``VgaLayout.detect``; see
+        ``examples/vga_pong``). Each item is a ``Frame``: ``pixels`` (RGB332,
+        row-major), ``changed`` pages, ``png()``/``save_png()``.
+
+        ``mode="dirty"`` (default) reads the whole frame once, then only the
+        pages the design marked in its dirty bitmap; ``"full"`` reads every
+        page every time. On a board with current firmware (100 Mbit/s link)
+        a 160 x 120 frame comes at about 38 fps dirty, 30 fps full.
+        ``depth`` frames are requested ahead (2 hides the round trip to the
+        server); ``count`` stops after that many frames
+        (default: forever), ``max_fps`` paces them.
+
+        One request per frame with firmware that has the bulk-read ops
+        (``firmware_info()``); older firmware gets the same frames from
+        pipelined page reads, more slowly. Needs the WebSocket transport.
+        ``read()``/``write()`` keep working meanwhile, from any thread: each
+        waits for at most the ``depth`` frames already requested.
+        """
+        return _vga.frames(
+            self, layout, mode=mode, depth=depth, count=count, max_fps=max_fps
+        )
+
+    def show(
+        self,
+        layout: _vga.VgaLayout | None = None,
+        *,
+        mode: str = "dirty",
+        depth: int = 2,
+        port: int = 0,
+        open_browser: bool | None = None,
+        scale: int = 4,
+    ):
+        """Open a live view of the design's framebuffer in your browser.
+
+        Starts a small server on 127.0.0.1 (``port``; 0 picks a free one)
+        and opens its page, which paints ``frames()`` as they arrive and
+        sends the keys you press there to the design's virtual keyboard.
+        Frames are read over this App's own connection, so your script's
+        ``read``/``write`` calls go on working (a second connection to the
+        board would be refused as busy). Returns a ``Viewer``; ``viewer.url``
+        is the page, ``viewer.close()`` stops it (so does releasing the
+        session), ``viewer.wait()`` blocks until Ctrl-C. ``open_browser``:
+        default yes, unless ``$MRG_NO_BROWSER`` is set. ``mrg run --view``
+        does this for you before your entrypoint runs.
+        """
+        from ._viewer import Viewer
+
+        return Viewer(
+            self, layout, mode=mode, depth=depth, port=port,
+            open_browser=open_browser, scale=scale,
+        )
+
+    def press_key(
+        self, key: str | int, down: bool = True, layout: _vga.VgaLayout | None = None
+    ) -> None:
+        """Press (``down=False``: release) a key on the design's virtual
+        keyboard, as the viewer does: ``"left"``, ``"a"``, ``" "``, a code.
+        ``layout`` defaults to the adapter's (``VgaLayout.detect``)."""
+        layout = layout or _vga.VgaLayout.detect(self)
+        if layout.key_reg is None:
+            raise RuntimeError("this framebuffer has no key register")
+        self.write(layout.key_reg, _vga.key_code(key) | (0x100 if down else 0))
 
     @property
     def fpga_id(self) -> None:
@@ -880,6 +1016,8 @@ class App:
         if self.session_id is None:
             return ""
 
+        for viewer in list(self._viewers):
+            viewer.close()
         self._close_connection()
 
         orig_handler = None

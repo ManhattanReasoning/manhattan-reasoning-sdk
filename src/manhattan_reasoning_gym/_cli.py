@@ -429,7 +429,27 @@ def cmd_run(args: argparse.Namespace) -> None:
                 raise
             sys.exit(message)
 
-    app._entrypoint()
+    viewer = None
+    if getattr(args, "view", False):
+        try:
+            viewer = app.show(mode=args.view_mode)
+        except (LookupError, RuntimeError, ConnectionError) as exc:
+            sys.exit(f"error: --view: {exc}")
+        print(f"[{app.name}] live view: {viewer.url}", flush=True)
+    try:
+        app._entrypoint()
+    finally:
+        if viewer is not None:
+            if viewer.running:
+                print(
+                    f"[{app.name}] live view still open at {viewer.url} "
+                    "(Ctrl-C to stop; the board stays reserved)",
+                    flush=True,
+                )
+                viewer.wait()
+            viewer.close()
+            if viewer.error:
+                print(f"[{app.name}] live view stopped: {viewer.error}", flush=True)
 
 
 #: A line of advice after the server's message, for refusals it helps with.
@@ -1352,6 +1372,17 @@ def main() -> None:
                        help="build the SoC with the FPSAT solve-cycle counter "
                             "(words 10-11 answered by the SoC; read it with "
                             "app.solve_cycles(), divide by app.design_clock_hz)")
+    run_p.add_argument("--view", action="store_true",
+                       help="open a live view of the design's framebuffer "
+                            "(an mrw_vga_adapter; see examples/vga_pong) in "
+                            "your browser, with your keys sent to the design, "
+                            "while the entrypoint runs; it stays open after "
+                            "until Ctrl-C ($MRG_NO_BROWSER=1: print the link "
+                            "only)")
+    run_p.add_argument("--view-mode", choices=("full", "dirty"), default="dirty",
+                       dest="view_mode",
+                       help="--view: read only the pages that changed (dirty, "
+                            "the default) or every page each frame (full)")
     run_p.add_argument("--peripheral", action="append", dest="peripherals",
                        default=None, metavar="NAME",
                        help="get a board with this peripheral wired to it "
