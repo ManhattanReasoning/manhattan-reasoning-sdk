@@ -133,6 +133,19 @@ class FirmwareInfo:
     capabilities: int = 0
     region_words: int = 512
     dirty_max_pages: int = 0
+    #: The board's Ethernet link as the firmware set it up (a fifth INFO
+    #: word; 0 from firmware that doesn't report it): see link_mbps.
+    link_state: int = 0
+
+    @property
+    def link_mbps(self) -> int | None:
+        """10 or 100, or None if the firmware doesn't say."""
+        return {1: 10, 5: 10, 2: 100, 6: 100}.get(self.link_state & 7)
+
+    @property
+    def full_duplex(self) -> bool | None:
+        code = self.link_state & 7
+        return None if code not in (1, 2, 5, 6) else bool(code & 4)
 
     @property
     def sweep(self) -> bool:
@@ -157,6 +170,7 @@ class FirmwareInfo:
             capabilities=resp.data[2],
             region_words=limits & 0xFFFF,
             dirty_max_pages=limits >> 16,
+            link_state=resp.data[4] if len(resp.data) > 4 else 0,
         )
 
 

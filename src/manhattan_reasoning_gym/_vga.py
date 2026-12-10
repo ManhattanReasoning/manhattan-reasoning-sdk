@@ -239,7 +239,7 @@ def frames(
     app: App,
     layout: VgaLayout | None = None,
     *,
-    mode: str = "full",
+    mode: str = "dirty",
     depth: int = 2,
     count: int | None = None,
     max_fps: float | None = None,

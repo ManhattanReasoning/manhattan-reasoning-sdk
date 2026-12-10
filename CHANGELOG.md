@@ -8,17 +8,18 @@
   sends the keys you press to the design's virtual keyboard. Frames use the
   App's own board connection, so your script's `read`/`write` calls keep
   working alongside. The page is served on 127.0.0.1 only and needs the
-  random token in its URL. `--view-mode dirty` and `$MRG_NO_BROWSER` are
+  random token in its URL. `--view-mode full` and `$MRG_NO_BROWSER` are
   also available.
 - `app.frames()` yields `Frame`s: RGB332 `pixels`, the pages that changed,
-  and `png()`/`save_png()`. `mode="full"` (default) or `"dirty"` (only the
-  pages the design marked). `depth=2` frames are kept in flight.
+  and `png()`/`save_png()`. `mode="dirty"` (default: only the pages the
+  design marked) or `"full"`. `depth=2` frames are kept in flight.
   `VgaLayout.detect(app)` finds the framebuffer.
-- `app.firmware_info()` reports the board firmware's protocol version and
-  bulk-read ops. With firmware that has them (mrg-sandbox firmware protocol
-  version 2), a frame is one request: about 19 fps for 160 x 120 on a live
-  board. Older firmware is detected safely and gets the same frames from
-  pipelined page reads (~2.7 fps).
+- `app.firmware_info()` reports the board firmware's protocol version, its
+  bulk-read ops and the Ethernet link speed. With firmware that has the ops
+  (mrg-sandbox firmware protocol version 2), a frame is one request: on a
+  live board, 160 x 120 runs at about 38 fps with only changed pages (30
+  fps full). Older firmware is detected safely and gets the same frames from
+  pipelined page reads (~7 fps changed pages, ~3 fps full).
 - `app.read_fifo(addr, count)` reads one register `count` times, for a FIFO
   pop port. On new firmware that is one request of any length; otherwise
   the reads are pipelined.

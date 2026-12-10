@@ -154,7 +154,7 @@ class SimBoard:
         if op == 0x05:
             if length or addr or data:
                 return None
-            return [INFO_MAGIC, 2, 0b111, (512 << 16) | 512]
+            return [INFO_MAGIC, 2, 0b111, (512 << 16) | 512, 0x10E]
         if op == 0x82:
             count = data[0]
             return [self._read(word, 1)[0] for _ in range(count)]

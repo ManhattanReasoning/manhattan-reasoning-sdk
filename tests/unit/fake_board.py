@@ -122,7 +122,7 @@ class FakeBoard:
         if not v2:
             return None
         if op == 0x05:
-            return [0x4D524746, 2, 0b111, (512 << 16) | 512]
+            return [0x4D524746, 2, 0b111, (512 << 16) | 512, 0x10E]
         if op == 0x82:
             return [self._read_word(w) for _ in range(data[0])]
         if op == 0x03:

@@ -75,6 +75,11 @@ def test_info_probe_and_reply():
     caps = (info.version, info.sweep, info.sweep_dirty, info.read_fifo)
     assert caps == (2, True, True, True)
     assert info.dirty_max_pages == 512 and info.region_words == 512
+    assert info.link_mbps is None
+    five = bytes([0, 0, 0, 5]) + struct.pack(
+        ">5I", 0x4D524746, 2, 7, (512 << 16) | 512, 0x10E | (1 << 8))
+    linked = _wire.FirmwareInfo.from_response(five)
+    assert (linked.link_mbps, linked.full_duplex) == (100, True)
     old = _wire.FirmwareInfo.from_response(bytes([1, 0, 0, 0]))
     assert (old.version, old.sweep, old.read_fifo) == (1, False, False)
 
@@ -386,7 +391,7 @@ def test_run_view_flags_parse(monkeypatch):
     assert seen["view"] is True and seen["view_mode"] == "dirty"
     monkeypatch.setattr(sys, "argv", ["mrg", "run", "app.py"])
     _cli.main()
-    assert seen["view"] is False and seen["view_mode"] == "full"
+    assert seen["view"] is False and seen["view_mode"] == "dirty"
 
 
 def test_run_view_opens_the_viewer_around_the_entrypoint(board, make_app, monkeypatch,

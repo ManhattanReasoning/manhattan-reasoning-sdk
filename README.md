@@ -273,18 +273,17 @@ app.press_key("left"); app.press_key("left", down=False)
 With board firmware that has the bulk-read ops (`app.firmware_info().version
 >= 2`), a frame is one request, and two are kept in flight. With older
 firmware, the same frames come from page-by-page reads, more slowly. Rates
-measured on a live board (160 x 120):
+measured on live boards (160 x 120, frames 1 / 2 in flight):
 
-| | full frames, 2 in flight | dirty pages only |
+| | only changed pages (default) | full frames |
 |---|---|---|
-| new firmware | ~19 fps | ~1-2 fps |
-| older firmware | ~2.7 fps | ~5 fps |
+| current firmware | 19 / 38 fps | 15 / 30 fps |
+| older firmware | 6.5 / 7 fps | 3 / 3 fps |
 
-`mode="dirty"` fetches only the pages the design changed. For now it is
-slower on new firmware: short replies sometimes wait ~1.3 s for a network
-retransmission, so `mode="full"` is the default. `app.read_fifo(addr, n)`
-reads one register `n` times, for a FIFO pop port. On new firmware that is
-one request of any length, for example 153.6 KB in ~0.2 s.
+`mode="full"` reads every page every time. `app.read_fifo(addr, n)` reads
+one register `n` times, for a FIFO pop port. On current firmware that is one
+request of any length, for example 153.6 KB in 0.17 s.
+`app.firmware_info().link_mbps` reports the board's Ethernet speed.
 
 ### Board peripherals
 
@@ -572,7 +571,7 @@ mrg run   <file.py> [--local | --cloud] [--build-dir DIR] [--build-timeout SECON
                                             # and says how to fix it); --cloud builds in the cloud
 mrg run   <file.py> --solve-cycle-counter    # SoC answers words 10-11 with the FPSAT cycle counter
 mrg run   <file.py> --peripheral NAME       # a board with this peripheral (repeatable)
-mrg run   <file.py> --view [--view-mode full|dirty]
+mrg run   <file.py> --view [--view-mode dirty|full]
                                             # live framebuffer view in your browser
 mrg peripherals [--json]                    # peripherals you can ask for, with pins
 mrg status [SESSION | --session ID] [--json]

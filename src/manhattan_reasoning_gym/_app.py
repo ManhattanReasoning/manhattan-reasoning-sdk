@@ -446,7 +446,7 @@ class App:
         self,
         layout: _vga.VgaLayout | None = None,
         *,
-        mode: str = "full",
+        mode: str = "dirty",
         depth: int = 2,
         count: int | None = None,
         max_fps: float | None = None,
@@ -458,12 +458,10 @@ class App:
         ``examples/vga_pong``). Each item is a ``Frame``: ``pixels`` (RGB332,
         row-major), ``changed`` pages, ``png()``/``save_png()``.
 
-        ``mode="full"`` (default) reads every page every time;
-        ``mode="dirty"`` reads the whole frame once, then only the pages the
-        design marked in its dirty bitmap. Dirty reads move far fewer bytes,
-        but on today's boards short replies sometimes wait ~1.3 s for a
-        network retransmission, so full reads with ``depth=2`` give the
-        steadier frame rate (about 19 fps for 160 x 120 against ~1-2).
+        ``mode="dirty"`` (default) reads the whole frame once, then only the
+        pages the design marked in its dirty bitmap; ``"full"`` reads every
+        page every time. On a board with current firmware (100 Mbit/s link)
+        a 160 x 120 frame comes at about 38 fps dirty, 30 fps full.
         ``depth`` frames are requested ahead (2 hides the round trip to the
         server); ``count`` stops after that many frames
         (default: forever), ``max_fps`` paces them.
@@ -482,7 +480,7 @@ class App:
         self,
         layout: _vga.VgaLayout | None = None,
         *,
-        mode: str = "full",
+        mode: str = "dirty",
         depth: int = 2,
         port: int = 0,
         open_browser: bool | None = None,

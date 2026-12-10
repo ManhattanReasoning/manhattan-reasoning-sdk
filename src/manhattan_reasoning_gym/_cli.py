@@ -1379,10 +1379,10 @@ def main() -> None:
                             "while the entrypoint runs; it stays open after "
                             "until Ctrl-C ($MRG_NO_BROWSER=1: print the link "
                             "only)")
-    run_p.add_argument("--view-mode", choices=("full", "dirty"), default="full",
+    run_p.add_argument("--view-mode", choices=("full", "dirty"), default="dirty",
                        dest="view_mode",
-                       help="--view: read every page each frame (full, the "
-                            "default) or only the pages that changed (dirty)")
+                       help="--view: read only the pages that changed (dirty, "
+                            "the default) or every page each frame (full)")
     run_p.add_argument("--peripheral", action="append", dest="peripherals",
                        default=None, metavar="NAME",
                        help="get a board with this peripheral wired to it "

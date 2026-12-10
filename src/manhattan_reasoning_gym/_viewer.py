@@ -49,7 +49,7 @@ class Viewer:
         app: App,
         layout: _vga.VgaLayout | None = None,
         *,
-        mode: str = "full",
+        mode: str = "dirty",
         depth: int = 2,
         port: int = 0,
         open_browser: bool | None = None,

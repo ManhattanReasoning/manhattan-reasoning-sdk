@@ -34,13 +34,13 @@ keyboard:
 ```text
 firmware protocol v2 (one request per frame)
 framebuffer 160x120, 19 pages
-20 frames at 17.9 fps
+20 frames at 36.2 fps
 saved vga_pong.png
 score 0, misses 1, steps 412
 ```
 
 With older board firmware the first line says `v1 (page-by-page fallback)`
-and frames come at about 2.7 per second.
+and frames come at about 7 per second.
 
 ## The adapter: `mrw_vga_adapter.v`
 
