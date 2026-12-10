@@ -239,6 +239,53 @@ hold more than one, choose with `--session ID` (the 8-character prefix is
 enough). A session's id stops working the moment it ends, and the next build
 gets a new one.
 
+### Live framebuffer view: `app.show()` / `mrg run --view`
+
+A design that draws into a framebuffer can be watched, and played, from your
+browser. Drop [`mrw_vga_adapter.v`](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk/blob/main/examples/vga_pong/mrw_vga_adapter.v)
+into it: it has the usual course VGA adapter drawing port (`x`, `y`,
+`colour`, `plot`), keeps a 160 x 120 RGB332 framebuffer (up to 320 x 240) in
+block RAM, and exposes it on the bus with a virtual keyboard.
+[`examples/vga_pong`](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk/tree/main/examples/vga_pong)
+is a one-player pong built on it.
+
+```bash
+mrg run examples/vga_pong/client_sdk.py --view
+```
+
+`--view` (or `viewer = app.show()` in Python) starts a small server on
+127.0.0.1 and opens its page. The page paints frames as they arrive, and
+the keys you press on it go to the design's keyboard register. Frames use
+the App's own connection, so your script's `read`/`write` calls keep working
+alongside. A second connection would be refused as "board busy". The page
+stays open after your entrypoint returns, until Ctrl-C. With
+`$MRG_NO_BROWSER=1` only the link is printed. Only this machine can reach
+the page, and only with the random token in its URL.
+
+In Python:
+
+```python
+for frame in app.frames(count=100):      # Frame: pixels (RGB332), changed pages
+    frame.save_png("frame.png", scale=4)
+app.press_key("left"); app.press_key("left", down=False)
+```
+
+With board firmware that has the bulk-read ops (`app.firmware_info().version
+>= 2`), a frame is one request, and two are kept in flight. With older
+firmware, the same frames come from page-by-page reads, more slowly. Rates
+measured on a live board (160 x 120):
+
+| | full frames, 2 in flight | dirty pages only |
+|---|---|---|
+| new firmware | ~19 fps | ~1-2 fps |
+| older firmware | ~2.7 fps | ~5 fps |
+
+`mode="dirty"` fetches only the pages the design changed. For now it is
+slower on new firmware: short replies sometimes wait ~1.3 s for a network
+retransmission, so `mode="full"` is the default. `app.read_fifo(addr, n)`
+reads one register `n` times, for a FIFO pop port. On new firmware that is
+one request of any length, for example 153.6 KB in ~0.2 s.
+
 ### Board peripherals
 
 Some boards have extra hardware wired to a header, such as an MPU-6050 IMU.
@@ -506,6 +553,7 @@ the variable.
 | `MRG_BUILD_TIMEOUT` | Seconds the gateware stage of a local build may take (`App(build_timeout=...)`, `--build-timeout`) | no limit |
 | `MRG_REBUILD` | `1` always builds locally, even when the last build in the build folder has the same inputs (`App(rebuild=...)`, `--rebuild`) | off: reuse it |
 | `MRG_BUILD_MAX_MEMORY_MB` | Place-and-route memory ceiling of a local build, in MB | 26624 (the cloud's), capped at Docker's memory |
+| `MRG_NO_BROWSER` | `1`: `app.show()` / `mrg run --view` print the viewer's link instead of opening a browser | open one |
 | `MRG_WORKSPACE` | Folder a sandboxed agent shares with the trusted broker (`mrg.Sandbox`, `promote(workspace=...)`) | `/work` |
 
 ## CLI reference
@@ -524,6 +572,8 @@ mrg run   <file.py> [--local | --cloud] [--build-dir DIR] [--build-timeout SECON
                                             # and says how to fix it); --cloud builds in the cloud
 mrg run   <file.py> --solve-cycle-counter    # SoC answers words 10-11 with the FPSAT cycle counter
 mrg run   <file.py> --peripheral NAME       # a board with this peripheral (repeatable)
+mrg run   <file.py> --view [--view-mode full|dirty]
+                                            # live framebuffer view in your browser
 mrg peripherals [--json]                    # peripherals you can ask for, with pins
 mrg status [SESSION | --session ID] [--json]
 mrg jobs [--status queued|running|complete|failed|cancelled]

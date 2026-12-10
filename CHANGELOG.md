@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+### Added
+- Live framebuffer view. `app.show()` and `mrg run --view` open a local page
+  in your browser. It paints the design's framebuffer as it changes and
+  sends the keys you press to the design's virtual keyboard. Frames use the
+  App's own board connection, so your script's `read`/`write` calls keep
+  working alongside. The page is served on 127.0.0.1 only and needs the
+  random token in its URL. `--view-mode dirty` and `$MRG_NO_BROWSER` are
+  also available.
+- `app.frames()` yields `Frame`s: RGB332 `pixels`, the pages that changed,
+  and `png()`/`save_png()`. `mode="full"` (default) or `"dirty"` (only the
+  pages the design marked). `depth=2` frames are kept in flight.
+  `VgaLayout.detect(app)` finds the framebuffer.
+- `app.firmware_info()` reports the board firmware's protocol version and
+  bulk-read ops. With firmware that has them (mrg-sandbox firmware protocol
+  version 2), a frame is one request: about 19 fps for 160 x 120 on a live
+  board. Older firmware is detected safely and gets the same frames from
+  pipelined page reads (~2.7 fps).
+- `app.read_fifo(addr, count)` reads one register `count` times, for a FIFO
+  pop port. On new firmware that is one request of any length; otherwise
+  the reads are pipelined.
+- `app.press_key(key, down=True)` presses a key on the virtual keyboard.
+  `mrg.cloud.key_code()` maps names (`"left"`, `"space"`, `"a"`) to codes.
+- The WebSocket transport can pipeline: `transact_many()` and `iter_many()`
+  keep several requests in flight. Other calls, from any thread, still get
+  their own replies in order.
+- `examples/vga_pong`: one-player pong drawn through `mrw_vga_adapter.v`, a
+  reusable framebuffer + virtual keyboard module with the course VGA
+  adapter's `x`/`y`/`colour`/`plot` port. It comes with a Verilator model
+  (`vga_sim.py`) that stands in for the server and the firmware, so the
+  view runs without a board.
+
 ## 0.7.1 (2026-12-04)
 
 ### Changed

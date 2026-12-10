@@ -19,6 +19,9 @@ from __future__ import annotations
 import os
 import socket
 import threading
+import time
+from collections import deque
+from collections.abc import Iterable, Iterator
 
 import websockets.exceptions
 import websockets.sync.client
@@ -147,6 +150,13 @@ class WebSocketTransport:
     on the next call. Every call holds ``self._lock`` for its whole
     send/receive, so two threads sharing one App can't interleave frames on
     the wire -- the relay matches replies to requests purely by order.
+
+    ``iter_many`` keeps several requests in flight (pipelining) without
+    holding the lock between replies, so other calls -- from another thread,
+    or from the loop consuming it -- still work while it runs: a call sends
+    its request after the pipelined ones, reads (and keeps) their replies
+    first, then its own. While a call is waiting, ``iter_many`` sends nothing
+    new, so the call waits for at most the replies already in flight.
     """
 
     def __init__(self, target: _client.Target, api_key: str, api_url: str) -> None:
@@ -159,6 +169,17 @@ class WebSocketTransport:
         self._aborts = 0
         # The socket abort() shut down; never reused for a new call.
         self._aborted_conn: websockets.sync.client.ClientConnection | None = None
+        # Pipelining (iter_many): requests it sent whose replies nobody has
+        # read yet, and replies that another call read first, in order.
+        # _pipe_gen is bumped whenever the socket is dropped, which loses
+        # those replies: an iter_many that sees it change fails.
+        self._pipe_active = False
+        self._pipe_outstanding = 0
+        self._pipe_replies: deque[bytes] = deque()
+        self._pipe_gen = 0
+        # Calls blocked waiting for self._lock (iter_many lets them go first).
+        self._waiting = 0
+        self._waiting_lock = threading.Lock()
 
     def read(self, addr: int, count: int = 1) -> list[int]:
         """Read ``count`` 32-bit words starting at byte address ``addr``."""
@@ -194,6 +215,116 @@ class WebSocketTransport:
             if not response.ok:
                 raise RuntimeError(f"{what} failed")
 
+    def transact_raw(self, payload: bytes, what: str = "a board call") -> bytes:
+        """Send one raw request and return its raw reply (any status)."""
+        return self._exchange(payload, what)
+
+    def transact_many(self, payloads: Iterable[bytes], depth: int = 8) -> list[bytes]:
+        """Send raw requests with up to ``depth`` in flight; replies in order.
+
+        Every relay between here and the board answers strictly in order, one
+        reply per request, so pipelining hides the round trip to the server:
+        N small calls cost about one round trip plus N times the server's own
+        time per call, instead of N round trips.
+        """
+        return list(self.iter_many(payloads, depth))
+
+    def iter_many(self, payloads: Iterable[bytes], depth: int = 2) -> Iterator[bytes]:
+        """Yield the raw replies to ``payloads``, in order, keeping up to
+        ``depth`` requests in flight.
+
+        ``payloads`` is pulled lazily, so it may be endless (``App.frames``).
+        Only one ``iter_many`` runs on a connection at a time. Stopping early
+        (``break``, ``close()``) waits for the replies still in flight and
+        drops them, so the connection stays in step. If the socket is lost
+        mid-way, raises ``ConnectionError``; requests whose replies never
+        came may or may not have run on the FPGA.
+        """
+        if depth < 1:
+            raise ValueError("depth must be at least 1")
+        with self._lock:
+            if self._pipe_active:
+                raise RuntimeError(
+                    "another pipelined read (iter_many/App.frames) is already "
+                    "running on this connection"
+                )
+            self._pipe_active = True
+            gen = self._pipe_gen
+        it = iter(payloads)
+        exhausted = False
+        mine = 0  # requests sent whose replies this loop hasn't yielded yet
+        stepped_aside = False  # gave a waiting call its turn already
+        try:
+            while True:
+                reply = None
+                with self._lock:
+                    if self._pipe_gen != gen and mine == 0:
+                        gen = self._pipe_gen  # reconnected; nothing of ours lost
+                    if self._pipe_gen != gen:
+                        raise ConnectionError(
+                            "Connection to your board was lost during a "
+                            "pipelined read. The requests in flight may or "
+                            "may not have run on the FPGA."
+                        )
+                    # A call waiting for the lock goes next: send nothing new
+                    # while one is waiting (but only once in a row, so a
+                    # stream of calls can't starve the pipeline).
+                    while not exhausted and mine < depth and (
+                        stepped_aside or not self._waiting
+                    ):
+                        payload = next(it, None)
+                        if payload is None:
+                            exhausted = True
+                            break
+                        if mine == 0 and not self._pipe_replies:
+                            # Nothing of ours in flight, so a socket that
+                            # closed while idle may be replaced.
+                            self._send_locked(payload)
+                            gen = self._pipe_gen
+                        else:
+                            self._conn.send(payload)
+                        self._pipe_outstanding += 1
+                        mine += 1
+                        stepped_aside = False
+                    if mine:
+                        reply = self._pipe_recv_locked()
+                        mine -= 1
+                    elif exhausted:
+                        return
+                if reply is None:
+                    stepped_aside = True
+                    time.sleep(0.001)  # let the waiting call take the lock
+                    continue
+                if isinstance(reply, str):
+                    raise RuntimeError("received an unexpected text frame")
+                yield reply
+        except websockets.exceptions.ConnectionClosed as exc:
+            with self._lock:
+                self._close_locked()
+            raise _closed_error(exc, self._target, "a pipelined read") from exc
+        except GeneratorExit:
+            # Stopped early: read and drop the replies still in flight, so
+            # the next call gets its own reply.
+            with self._lock:
+                try:
+                    if self._pipe_gen == gen:
+                        for _ in range(mine):
+                            self._pipe_recv_locked()
+                except BaseException:
+                    self._close_locked()
+            raise
+        except BaseException:
+            # Interrupted (Ctrl-C) or failed with replies in flight: the
+            # socket is out of step, drop it.
+            if mine:
+                with self._lock:
+                    if self._pipe_gen == gen:
+                        self._close_locked()
+            raise
+        finally:
+            with self._lock:
+                self._pipe_active = False
+
     def close(self) -> None:
         """Close the socket. Safe to call twice."""
         with self._lock:
@@ -228,11 +359,26 @@ class WebSocketTransport:
     def _transact(
         self, request: _wire.WishboneRequest, what: str
     ) -> _wire.WishboneResponse:
-        payload = request.to_bytes()
-        with self._lock:
+        raw = self._exchange(request.to_bytes(), what)
+        return _wire.WishboneResponse.from_bytes(raw)
+
+    def _exchange(self, payload: bytes, what: str) -> bytes:
+        with self._waiting_lock:
+            self._waiting += 1
+        try:
+            self._lock.acquire()
+        finally:
+            with self._waiting_lock:
+                self._waiting -= 1
+        try:
             aborts = self._aborts
             try:
                 conn = self._send_locked(payload, aborts)
+                # Replies to pipelined requests sent before ours come first:
+                # keep them for iter_many.
+                while self._pipe_outstanding:
+                    self._pipe_replies.append(conn.recv())
+                    self._pipe_outstanding -= 1
                 raw = conn.recv()
             except websockets.exceptions.ConnectionClosed as exc:
                 self._close_locked()
@@ -246,9 +392,20 @@ class WebSocketTransport:
                 # hand the next call a stale reply. Drop it.
                 self._close_locked()
                 raise
+        finally:
+            self._lock.release()
         if isinstance(raw, str):
             raise RuntimeError("received an unexpected text frame")
-        return _wire.WishboneResponse.from_bytes(raw)
+        return raw
+
+    def _pipe_recv_locked(self) -> bytes | str:
+        """The next reply owed to iter_many: one another call already read,
+        else the next off the socket."""
+        if self._pipe_replies:
+            return self._pipe_replies.popleft()
+        raw = self._conn.recv()
+        self._pipe_outstanding -= 1
+        return raw
 
     def _send_locked(
         self, payload: bytes, aborts: int | None = None
@@ -291,6 +448,10 @@ class WebSocketTransport:
 
     def _close_locked(self) -> None:
         conn, self._conn = self._conn, None
+        # Replies still owed to iter_many die with the socket.
+        self._pipe_gen += 1
+        self._pipe_outstanding = 0
+        self._pipe_replies.clear()
         if conn is not None:
             conn.close()
 
