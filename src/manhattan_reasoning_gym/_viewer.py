@@ -50,7 +50,7 @@ class Viewer:
         layout: _vga.VgaLayout | None = None,
         *,
         mode: str = "dirty",
-        depth: int = 2,
+        depth: int | None = None,
         port: int = 0,
         open_browser: bool | None = None,
         scale: int = 4,

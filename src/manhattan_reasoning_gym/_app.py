@@ -447,7 +447,7 @@ class App:
         layout: _vga.VgaLayout | None = None,
         *,
         mode: str = "dirty",
-        depth: int = 2,
+        depth: int | None = None,
         count: int | None = None,
         max_fps: float | None = None,
     ) -> Iterator[_vga.Frame]:
@@ -462,8 +462,10 @@ class App:
         pages the design marked in its dirty bitmap; ``"full"`` reads every
         page every time. On a board with current firmware (100 Mbit/s link)
         a 160 x 120 frame comes at about 38 fps dirty, 30 fps full.
-        ``depth`` frames are requested ahead (2 hides the round trip to the
-        server); ``count`` stops after that many frames
+        ``depth`` frames are requested ahead, to hide the round trip to the
+        board; by default 6 through a server whose relay pipelines requests
+        (it says so when the socket opens), else 2. ``count`` stops after
+        that many frames
         (default: forever), ``max_fps`` paces them.
 
         One request per frame with firmware that has the bulk-read ops
@@ -481,7 +483,7 @@ class App:
         layout: _vga.VgaLayout | None = None,
         *,
         mode: str = "dirty",
-        depth: int = 2,
+        depth: int | None = None,
         port: int = 0,
         open_browser: bool | None = None,
         scale: int = 4,
