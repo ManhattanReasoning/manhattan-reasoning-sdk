@@ -439,6 +439,34 @@ In Python, `mrg.cloud.App(...)` builds the same way (auto by default);
 - Multi-file designs build from the cloud's source bundle (see above), with
   the same limits ([Multi-file cloud designs](#multi-file-designs)).
 
+## MCP server (agents)
+
+`mrg-mcp` is a local [MCP](https://modelcontextprotocol.io) server that offers
+the CLI to an agent app as tools: local synthesis and place-and-route, runs on
+cloud boards, register reads and writes, jobs and releasing boards.
+
+```bash
+pip install "manhattan-reasoning-gym[mcp]"
+```
+
+Add it to your app's MCP settings, for example:
+
+```json
+{
+  "mcpServers": {
+    "manhattan-reasoning": {
+      "command": "mrg-mcp",
+      "env": { "MRG_MCP_ROOT": "/path/to/your/project" }
+    }
+  }
+}
+```
+
+Tools only accept files inside `MRG_MCP_ROOT` (default: the folder the server
+starts in). This is not a sandbox: `start_run` executes your app file on your
+machine, with your login. Keep your app's approval prompt on for the tools
+that run files or change boards.
+
 ## Authentication (cloud only)
 
 API requests authenticate with an opaque API key sent as `X-API-Key`.
