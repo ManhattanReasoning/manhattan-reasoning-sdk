@@ -259,6 +259,27 @@ def test_dirty_frames_carry_only_changed_pages(board, make_app):
     frames.close()
 
 
+@pytest.mark.parametrize(("relay", "depth"), [(None, 2), (8, 6), (3, 3)])
+def test_frames_request_ahead_as_deep_as_the_relay_pipelines(
+    board, make_app, relay, depth
+):
+    b = board(width=64, height=64, reply_delay=0.01, relay_pipeline=relay)
+    app = make_app(b)
+    frames = app.frames(mode="full", count=20)
+    for _ in frames:
+        pass
+    assert app._open_connection().relay_pipeline == (relay or 1)
+    assert b.max_in_flight == depth
+
+
+def test_an_explicit_depth_wins_over_the_relays(board, make_app):
+    b = board(width=64, height=64, reply_delay=0.01, relay_pipeline=8)
+    app = make_app(b)
+    for _ in app.frames(mode="full", count=10, depth=1):
+        pass
+    assert b.max_in_flight == 1
+
+
 def test_frames_need_the_websocket_transport(board, make_app):
     app = make_app(board(), transport="http")
     with pytest.raises(RuntimeError, match="WebSocket"):

@@ -25,7 +25,8 @@ FIFO = 0x10 // 4       # a counting FIFO register at byte 0x10
 
 
 class FakeBoard:
-    def __init__(self, width=40, height=30, firmware=2, adapter=True, reply_delay=0.0):
+    def __init__(self, width=40, height=30, firmware=2, adapter=True, reply_delay=0.0,
+                 relay_pipeline=None):
         self.width, self.height = width, height
         self.firmware = firmware
         self.adapter = adapter
@@ -41,7 +42,18 @@ class FakeBoard:
         self.requests: list[bytes] = []
         self.max_in_flight = 0
         self.lock = threading.Lock()
-        self._server = websockets.sync.server.serve(self._handle, "127.0.0.1", 0)
+        # A relay that pipelines says how deep in its handshake (the server's
+        # X-MRG-Stream-Pipeline); None: an older relay that says nothing.
+        self.relay_pipeline = relay_pipeline
+
+        def process_response(connection, request, response):
+            if relay_pipeline is not None:
+                response.headers["X-MRG-Stream-Pipeline"] = str(relay_pipeline)
+            return response
+
+        self._server = websockets.sync.server.serve(
+            self._handle, "127.0.0.1", 0, process_response=process_response
+        )
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
 

@@ -240,7 +240,7 @@ def frames(
     layout: VgaLayout | None = None,
     *,
     mode: str = "dirty",
-    depth: int = 2,
+    depth: int | None = None,
     count: int | None = None,
     max_fps: float | None = None,
 ) -> Iterator[Frame]:
@@ -249,7 +249,7 @@ def frames(
 
     if mode not in ("dirty", "full"):
         raise ValueError("mode must be 'dirty' or 'full'")
-    if depth < 1:
+    if depth is not None and depth < 1:
         raise ValueError("depth must be at least 1")
     app._ensure_programmed()
     conn = app._open_connection()
@@ -261,6 +261,8 @@ def frames(
     if layout is None:
         layout = VgaLayout.detect(app)
     info = app.firmware_info()
+    if depth is None:
+        depth = default_depth(conn)
     dirty = mode == "dirty" and layout.dirty_base is not None
     if info.sweep and (not dirty or info.sweep_dirty) and (
         not dirty or layout.pages <= info.dirty_max_pages
@@ -289,6 +291,26 @@ def frames(
             if wait > 0:
                 time.sleep(wait)
             last = time.monotonic()
+
+
+#: Frames requested ahead by default through a relay that pipelines
+#: (``WebSocketTransport.relay_pipeline`` > 1). The round trip to the board
+#: can take longer than several frames; with fewer frames in flight the
+#: board would sit idle for it. More
+#: than needed costs only latency, and only while the board or the link is
+#: the bottleneck (then each extra frame waits its turn).
+PIPELINED_DEPTH = 6
+#: Through a relay that forwards one request at a time, extra requests only
+#: queue there (adding latency, not frames): keep one ahead, as before.
+UNPIPELINED_DEPTH = 2
+
+
+def default_depth(conn) -> int:
+    """How many frames ``frames()`` requests ahead when not told."""
+    relay = getattr(conn, "relay_pipeline", 1)
+    if relay > 1:
+        return min(PIPELINED_DEPTH, relay)
+    return UNPIPELINED_DEPTH
 
 
 def _all_pages(body: bytes, layout: VgaLayout) -> list[tuple[int, bytes]]:

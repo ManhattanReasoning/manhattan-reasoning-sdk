@@ -104,9 +104,16 @@ def test_client_sdk_runs_against_the_model(sim, tmp_path, monkeypatch, capsys):
     assert "framebuffer 160x120, 19 pages" in capsys.readouterr().out
 
 
-def test_synth_fits():
+def test_synth_fits(tmp_path):
+    # mrg.build.synth takes one file (mrg run bundles the adapter by itself),
+    # so synthesize the design and the adapter concatenated.
+    single = tmp_path / "design.v"
+    single.write_text(
+        (_HERE / "design.v").read_text() + "\n"
+        + (_HERE / "mrw_vga_adapter.v").read_text()
+    )
     try:
-        rep = mrg.build.synth(_HERE / "design.v")
+        rep = mrg.build.synth(single)
     except mrg.build.SandboxUnavailableError as exc:
         pytest.skip(str(exc))
     assert rep.ok and rep.synth_cells.get("DP16KD", 0) >= 12
