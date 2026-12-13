@@ -30,12 +30,15 @@ For local synth/PnR and sandboxing, pull the pinned toolchain image once (the
 SDK runs it for you — you never install yosys/nextpnr/LiteX):
 
 ```bash
-docker pull ghcr.io/manhattanreasoning/mrg-sandbox@sha256:63d944155353a114e736cc6f73c03c4a6bdce96e38a29a24d24398729aa51fcd
+docker pull ghcr.io/manhattanreasoning/mrg-sandbox@sha256:f2d8ac33821e5949faa87c953d8ff9039c9e5fc752bca40b6c328c574fd83975
 ```
 
 Each SDK release pins the image by digest: the same one the cloud build runs
-(mrg-sandbox commit `78f83a81342f`), so a local build can't drift from the
-cloud's toolchain when the image's `latest` tag moves. `$MRG_LOCAL_BUILD_IMAGE`
+(mrg-sandbox commit `1b82941daa94`), so a local build can't drift from the
+cloud's toolchain when the image's `latest` tag moves. Since 0.8.0 that image
+builds the board platform the service runs: a control plane with no CPU,
+where the network stack and an Etherbone bridge are gateware. Your design,
+its Wishbone contract and your `read`/`write` calls don't change. `$MRG_LOCAL_BUILD_IMAGE`
 (`mrg run --local`) and `$MRG_SANDBOX_IMAGE` (`mrg synth`/`pnr`) choose another
 image (see [Environment variables](#environment-variables)).
 
@@ -270,19 +273,22 @@ for frame in app.frames(count=100):      # Frame: pixels (RGB332), changed pages
 app.press_key("left"); app.press_key("left", down=False)
 ```
 
-With board firmware that has the bulk-read ops (`app.firmware_info().version
->= 2`), a frame is one request, and two are kept in flight. With older
-firmware, the same frames come from page-by-page reads, more slowly. Rates
-measured on live boards (160 x 120, frames 1 / 2 in flight):
+Every board answers the bulk-read ops (`app.firmware_info().version` is 2),
+so a frame is one request. Several are kept in flight: 6 when the server
+says it pipelines requests to the board, as the service does, else 2
+(`depth=` sets it). The round trip between your machine and the service
+sets the rate. Measured on a live board (160 x 120 pong), with 1 / 2 / 6
+frames in flight:
 
-| | only changed pages (default) | full frames |
+| your round trip to the service | only changed pages (default) | full frames |
 |---|---|---|
-| current firmware | 19 / 38 fps | 15 / 30 fps |
-| older firmware | 6.5 / 7 fps | 3 / 3 fps |
+| about 14 ms | 66 / 130 / 477 fps | 58 / 98 / 252 fps |
+| about 250 ms | 3.7 / 7.1 / 46 fps | 3.8 / 11 / 49 fps |
 
-`mode="full"` reads every page every time. `app.read_fifo(addr, n)` reads
-one register `n` times, for a FIFO pop port. On current firmware that is one
-request of any length, for example 153.6 KB in 0.17 s.
+With older board firmware (protocol version 1), the same frames come from
+page-by-page reads, at a few frames per second. `mode="full"` reads every
+page every time. `app.read_fifo(addr, n)` reads one register `n` times, for
+a FIFO pop port: with the bulk-read ops that is one request of any length.
 `app.firmware_info().link_mbps` reports the board's Ethernet speed.
 
 ### Board peripherals
@@ -334,6 +340,19 @@ local builds alike:
 - **For how long:** your session only. When the session ends (release,
   reset or expiry), the server erases what was written and checks that the
   flash reads back erased before the board goes to anyone else.
+
+**Reading it from your design.** The design can only read the flash. The
+simplest way is the platform's read engine: add the `spiflash_rd_*` ports
+to your top module, ask for a byte range, and take the bytes as they
+stream in. It picks quad reads (`0x6B`, 12.5 MB/s) when the flash is set up
+for them, which the platform does, and single-line reads (3.125 MB/s)
+otherwise. mrg-sandbox's
+[`examples/spiflash_quad`](https://github.com/ManhattanReasoning/mrg-sandbox/tree/main/examples/spiflash_quad)
+streams a range from the engine, checksums it and hands the bytes to the
+bus; the port list and timing are in its
+[`firmware/HARDWARE.md`](https://github.com/ManhattanReasoning/mrg-sandbox/blob/main/firmware/HARDWARE.md)
+("SPI flash"). Sent as `flash_image=`, 1 MiB of data streams back through
+that example at 12.5 MB/s on a live board, byte for byte.
 
 A server that doesn't support flash images yet raises
 `FlashImageUnsupported`, and its job is cancelled; nothing is flashed.
