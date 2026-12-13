@@ -13,6 +13,12 @@ import os
 from ._app import App, RegisterMap
 from ._build_choice import LocalBuildUnavailable
 from ._client import ReclockError, get_session, list_sessions, release_session
+from ._flash_image import (
+    FLASH_OFFSET,
+    MAX_FLASH_IMAGE_BYTES,
+    FlashImageError,
+    FlashImageUnsupported,
+)
 from ._transport import CallAborted
 from ._vga import Frame, VgaLayout, key_code
 from ._viewer import Viewer
@@ -20,8 +26,12 @@ from ._viewer import Viewer
 __all__ = [
     "App",
     "CallAborted",
+    "FLASH_OFFSET",
+    "FlashImageError",
+    "FlashImageUnsupported",
     "Frame",
     "LocalBuildUnavailable",
+    "MAX_FLASH_IMAGE_BYTES",
     "ReclockError",
     "RegisterMap",
     "VgaLayout",

@@ -13,7 +13,16 @@ from pathlib import Path
 
 import requests
 
-from . import _client, _credentials, _docker, _progress, _transport, _vga, _wire
+from . import (
+    _client,
+    _credentials,
+    _docker,
+    _flash_image,
+    _progress,
+    _transport,
+    _vga,
+    _wire,
+)
 
 # All App instances created at module import time are registered here so the
 # CLI can discover them without the user needing to export anything explicitly.
@@ -171,6 +180,14 @@ class App:
     waits for one, like any build waits for a free board. Your design reaches
     the pins through the user GPIO ports (see ``examples/mpu6050``).
 
+    ``flash_image="data.bin"`` sends a file for the board's SPI flash with
+    the build (cloud or local). It is written to the flash of the board you
+    get, at flash byte 0x100000 (1 MiB) and up, and checked by reading it
+    back, before your bitstream is loaded, so the design can read it (for
+    example execute a program in place) from its first cycle. At most 15 MiB;
+    writing takes about 10 s per MiB when the session starts. The flash is
+    yours for the session only: it is erased when the session ends.
+
     The bitstream is built on this machine, in Docker, by default. Without
     a usable Docker, ``_program()`` stops with ``LocalBuildUnavailable``,
     which says how to fix that; the cloud builds only when asked for:
@@ -229,8 +246,14 @@ class App:
         build_platform: str | None = None,
         peripherals: list[str] | None = None,
         rebuild: bool | None = None,
+        flash_image: str | os.PathLike | None = None,
     ) -> None:
         self.name = name
+        # A file for the board's SPI flash, written at 0x100000 before the
+        # bitstream is loaded and erased when the session ends (at most
+        # 15 MiB). `mrg run --flash-image` sets it.
+        self.flash_image = flash_image
+        self._flash_data: _flash_image.FlashImage | None = None
         # Board peripherals the design needs, by name ('mrg peripherals'
         # lists them, with their pins): the board you get has all of them.
         # Without any you get a plain board (or, if none is free, one with
@@ -536,6 +559,7 @@ class App:
         ``self.session_id`` is set from the completed job.
         """
         self._check_peripherals()
+        self._load_flash_image()
         if self._build_here():
             return
         job_id = _client.submit(
@@ -549,6 +573,7 @@ class App:
             project=self.name,
             **({"solve_cycle_counter": True} if self.solve_cycle_counter else {}),
             **_peripheral_kwargs(self.peripherals),
+            **self._flash_kwargs(),
             **({"sources": self.sources} if self.sources is not None else {}),
             **(
                 {"include_dir": self.include_dir}
@@ -556,6 +581,25 @@ class App:
             ),
         )
         self._wait_for_board(job_id)
+
+    def _load_flash_image(self) -> None:
+        """Read and check ``flash_image`` before anything is built, so a
+        missing or oversize file costs nothing (``FlashImageError``)."""
+        self._flash_data = None
+        if not self.flash_image:
+            return
+        self._flash_data = _flash_image.load(self.flash_image)
+        print(
+            f"[{self.name}] flash image: {_shown_path(self._flash_data.path)} "
+            f"({self._flash_data.size} bytes) goes to flash offset "
+            f"{_flash_image.FLASH_OFFSET:#x} on your board before the "
+            "bitstream; erased when the session ends",
+            flush=True,
+        )
+
+    def _flash_kwargs(self) -> dict:
+        """``flash_image=`` for a client call, only when there is one."""
+        return {"flash_image": self._flash_data} if self._flash_data else {}
 
     def _check_peripherals(self) -> None:
         """Before building: refuse peripherals the server doesn't have, and a
@@ -769,6 +813,7 @@ class App:
         res = _reserve_after_build(
             self.name, self.api_key, self.api_url, built.path,
             reused=built.reused, **_peripheral_kwargs(self.peripherals),
+            **self._flash_kwargs(),
         )
         job_id = res["job_id"]
         try:
@@ -799,7 +844,8 @@ class App:
 
     def _program_local_slot_first(self, image: str) -> None:
         res = _client.reserve_local_build(
-            self.api_key, self.api_url, **_peripheral_kwargs(self.peripherals)
+            self.api_key, self.api_url, **_peripheral_kwargs(self.peripherals),
+            **self._flash_kwargs(),
         )
         job_id = res["job_id"]
         try:
@@ -871,6 +917,7 @@ class App:
             ),
             sources=built.sources,
             bitstream=built.data,
+            **self._flash_kwargs(),
         )
 
     def _wait_for_board(self, job_id: str, *, flash_only: bool = False) -> None:
@@ -1138,6 +1185,7 @@ def _reserve_after_build(
     *,
     reused: bool = False,
     peripherals: list[str] | None = None,
+    flash_image: _flash_image.FlashImage | None = None,
 ) -> dict:
     """``reserve_local_build`` for a finished flash-time-identity bitstream,
     retrying while the server answers ``503 no_build_capacity`` or
@@ -1150,6 +1198,7 @@ def _reserve_after_build(
             return _client.reserve_local_build(
                 api_key, api_url, flash_identity=True,
                 **_peripheral_kwargs(peripherals),
+                **({"flash_image": flash_image} if flash_image else {}),
             )
         except _client.LocalBuildAPIError as exc:
             reason = _RESERVE_RETRY_CODES.get(exc.code)

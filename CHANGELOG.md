@@ -3,6 +3,13 @@
 ## 0.8.0 (unreleased)
 
 ### Added
+- Per-session flash data. `App(..., flash_image="data.bin")` or
+  `mrg run --flash-image FILE` sends a file (at most 15 MiB) with the build,
+  cloud or local. The server writes it to your board's SPI flash at byte
+  offset 0x100000 and verifies it before your bitstream is loaded, and
+  erases it when the session ends. An oversize file is refused before
+  anything is built (`FlashImageError`). A server without flash images
+  raises `FlashImageUnsupported` and cancels the job.
 - Live framebuffer view. `app.show()` and `mrg run --view` open a local page
   in your browser. It paints the design's framebuffer as it changes and
   sends the keys you press to the design's virtual keyboard. Frames use the

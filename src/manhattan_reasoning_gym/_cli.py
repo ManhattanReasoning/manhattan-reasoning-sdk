@@ -378,6 +378,8 @@ def cmd_run(args: argparse.Namespace) -> None:
         app.peripherals = _app._peripheral_names(
             list(app.peripherals or []) + args.peripherals
         )
+    if getattr(args, "flash_image", None):
+        app.flash_image = args.flash_image
     if getattr(args, "sources", None):
         app.sources = list(app.sources or []) + args.sources
     if getattr(args, "include_dir", None) is not None:
@@ -1383,6 +1385,12 @@ def main() -> None:
                        dest="view_mode",
                        help="--view: read only the pages that changed (dirty, "
                             "the default) or every page each frame (full)")
+    run_p.add_argument("--flash-image", dest="flash_image", default=None,
+                       metavar="FILE",
+                       help="write FILE (at most 15 MiB) to the board's SPI "
+                            "flash at offset 0x100000 before the bitstream "
+                            "is loaded; erased when the session ends "
+                            "(overrides App(flash_image=...))")
     run_p.add_argument("--peripheral", action="append", dest="peripherals",
                        default=None, metavar="NAME",
                        help="get a board with this peripheral wired to it "
