@@ -309,6 +309,35 @@ built.
 Your design reaches the peripheral's pins through the user GPIO ports on
 header J39; `examples/mpu6050` reads the IMU this way.
 
+### Flash data for your session: `flash_image=`
+
+A design can read data from the board's 16 MB SPI flash, for example to run
+a program in place or load game data. Send that data with your build:
+
+```python
+app = mrg.App("doom", design="soc.py", flash_image="doom.img")
+```
+
+or `mrg run doom_app.py --flash-image doom.img`. It works for cloud and
+local builds alike:
+
+- **Placement:** byte 0 of the file is written at flash byte `0x100000`
+  (1 MiB). The first 1 MiB is never written, so a board never boots from
+  your data.
+- **Size:** up to 15 MiB (`mrg.cloud.MAX_FLASH_IMAGE_BYTES`, 15728640
+  bytes), the rest of the flash. A bigger file is refused before anything is
+  built (`FlashImageError`).
+- **When:** the file is written to the board you get and checked by reading
+  it back, before your bitstream is loaded. Your design can read it from its
+  first cycle. Writing takes about 10 s per MiB when the session starts.
+  A reclock reloads only the bitstream, so the data stays.
+- **For how long:** your session only. When the session ends (release,
+  reset or expiry), the server erases what was written and checks that the
+  flash reads back erased before the board goes to anyone else.
+
+A server that doesn't support flash images yet raises
+`FlashImageUnsupported`, and its job is cancelled; nothing is flashed.
+
 ### Where the bitstream is built: local by default
 
 `mrg run` builds the bitstream on your machine and uses the cloud only to
@@ -571,6 +600,7 @@ mrg run   <file.py> [--local | --cloud] [--build-dir DIR] [--build-timeout SECON
                                             # and says how to fix it); --cloud builds in the cloud
 mrg run   <file.py> --solve-cycle-counter    # SoC answers words 10-11 with the FPSAT cycle counter
 mrg run   <file.py> --peripheral NAME       # a board with this peripheral (repeatable)
+mrg run   <file.py> --flash-image FILE      # write FILE (<= 15 MiB) to the board's flash at 0x100000
 mrg run   <file.py> --view [--view-mode dirty|full]
                                             # live framebuffer view in your browser
 mrg peripherals [--json]                    # peripherals you can ask for, with pins

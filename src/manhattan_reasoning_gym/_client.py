@@ -11,6 +11,8 @@ import uuid
 
 import requests
 
+from . import _flash_image
+
 DEFAULT_API_URL = "https://api.manhattanreasoning.com"
 _RUN_POLL_INTERVAL = 0.5
 _BUILD_POLL_INTERVAL = 2.0
@@ -175,6 +177,7 @@ def submit(
     project: str | None = None,
     solve_cycle_counter: bool = False,
     peripherals: list[str] | None = None,
+    flash_image=None,
 ) -> str:
     """Submit a design for build_and_program and return its job id.
 
@@ -205,6 +208,13 @@ def submit(
     has all of them; without it the server prefers a board with none. A server
     from before peripherals would ignore the field, so ``App`` checks
     ``list_peripherals`` first.
+
+    ``flash_image`` (a ``_flash_image.FlashImage``) is sent as the
+    ``flash_image`` part: the server writes it to the board's flash at
+    0x100000 before loading the bitstream and erases it when the session
+    ends. A server that doesn't acknowledge it (``flash_image`` in its reply)
+    predates flash images: the job is cancelled and
+    ``FlashImageUnsupported`` raised.
     """
     # Inspect local dependencies without importing or executing the design.
     url = f"{api_url}/submit"
@@ -232,21 +242,31 @@ def submit(
     from ._project import source_bundle
 
     bundle = source_bundle(design_path, sources, include_dir, single_file_raw=True)
+    extra = {"flash_image": flash_image.part()} if flash_image is not None else {}
     if bundle is not None:
         resp = requests.post(
             url, headers={"X-API-Key": api_key, **CLIENT_FEATURES},
-            files={"file": ("project.zip", bundle, "application/zip")}, data=data,
+            files={"file": ("project.zip", bundle, "application/zip"), **extra},
+            data=data,
             timeout=_UPLOAD_TIMEOUT,
         )
     else:
         with open(design_path, "rb") as f:
             resp = requests.post(
                 url, headers={"X-API-Key": api_key, **CLIENT_FEATURES},
-                files={"file": f}, data=data,
+                files={"file": f, **extra}, data=data,
                 timeout=_UPLOAD_TIMEOUT,
             )
     resp.raise_for_status()
     body = resp.json()
+    if flash_image is not None and not _flash_image.confirmed(body, flash_image):
+        # An older server built the design and dropped the image: stop it
+        # rather than hand over a board whose flash lacks the data.
+        try:
+            cancel_job(body["job_id"], api_key, api_url)
+        except Exception:  # noqa: BLE001 -- best effort; the error says why
+            pass
+        raise _flash_image.FlashImageUnsupported(_flash_image.UNSUPPORTED)
     return SubmittedJob(
         body["job_id"], server_poll_deadline(body.get("poll_deadline_s"))
     )
@@ -328,6 +348,7 @@ def reserve_local_build(
     *,
     flash_identity: bool = False,
     peripherals: list[str] | None = None,
+    flash_image=None,
 ) -> dict:
     """Create the job a bitstream built on this machine is uploaded to.
 
@@ -336,19 +357,40 @@ def reserve_local_build(
     upload deadline). ``flash_identity=True`` tells the server the bitstream
     carries the placeholder identity; a server that assigns identity at flash
     time then sends no ``slot_id`` (or a null one). ``peripherals`` asks for
-    a board with them, as ``submit``'s does.
+    a board with them, as ``submit``'s does. ``flash_image`` (a
+    ``_flash_image.FlashImage``) is declared (size, sha256) so the server can
+    refuse one that won't fit before anything is held; the upload then
+    carries it. A server that predates flash images refuses the field:
+    ``FlashImageUnsupported``.
     """
     features = CLIENT_FEATURES["X-MRG-Client-Features"]
     if flash_identity:
         features += f",{FLASH_IDENTITY_FEATURE}"
+    body: dict = {}
+    if peripherals:
+        body["peripherals"] = list(peripherals)
+    if flash_image is not None:
+        body["flash_image"] = flash_image.declaration()
     resp = requests.post(
         f"{api_url}/builds/local",
         headers={"X-API-Key": api_key, "X-MRG-Client-Features": features},
-        **({"json": {"peripherals": list(peripherals)}} if peripherals else {}),
+        **({"json": body} if body else {}),
         timeout=_REQUEST_TIMEOUT,
     )
+    if flash_image is not None and resp.status_code == 422:
+        if "error" not in _error_detail(resp):  # a validation error, not a refusal
+            raise _flash_image.FlashImageUnsupported(_flash_image.UNSUPPORTED)
     _raise_api_error(resp)
-    return resp.json()
+    reservation = resp.json()
+    if flash_image is not None and not _flash_image.confirmed(
+        reservation, flash_image
+    ):
+        try:
+            cancel_job(reservation["job_id"], api_key, api_url)
+        except Exception:  # noqa: BLE001 -- best effort
+            pass
+        raise _flash_image.FlashImageUnsupported(_flash_image.UNSUPPORTED)
+    return reservation
 
 
 #: How much of the end of ``build.log`` an upload sends (the server keeps the
@@ -384,6 +426,7 @@ def upload_bitstream(
     build_log=None,
     sources: list | None = None,
     bitstream: bytes | None = None,
+    flash_image=None,
 ) -> dict:
     """Upload a locally built ``.bit`` and its manifest; the server queues a flash.
 
@@ -400,6 +443,10 @@ def upload_bitstream(
     ``bitstream``: the bitstream's bytes, sent instead of reading
     ``bitstream_path`` (which then only names the file), so what goes up is
     exactly what the manifest describes even if the file was replaced since.
+
+    ``flash_image`` (a ``_flash_image.FlashImage``, declared when the job was
+    reserved) goes as the ``flash_image`` part; a reply that doesn't
+    acknowledge it raises ``FlashImageUnsupported``.
     """
     data = {"manifest": json.dumps(manifest)}
     if filename:
@@ -420,6 +467,8 @@ def upload_bitstream(
         files = {"file": (os.path.basename(str(bitstream_path)), f)}
         if log:
             files["build_log"] = ("build.log", log, "text/plain")
+        if flash_image is not None:
+            files["flash_image"] = flash_image.part()
         resp = requests.put(
             f"{api_url}/jobs/{job_id}/bitstream",
             headers={"X-API-Key": api_key},
@@ -428,7 +477,10 @@ def upload_bitstream(
             timeout=_UPLOAD_TIMEOUT,
         )
     _raise_api_error(resp)
-    return resp.json()
+    body = resp.json()
+    if flash_image is not None and not _flash_image.confirmed(body, flash_image):
+        raise _flash_image.FlashImageUnsupported(_flash_image.UNSUPPORTED)
+    return body
 
 
 def poll_job(
