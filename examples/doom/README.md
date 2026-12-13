@@ -13,17 +13,29 @@ in the `manhattan-reasoning-sdk` repo.
 
 ## Run it
 
-From the root of the SDK repo, after `mrg login`:
+You need:
+
+* Docker, running: `build_image.sh` compiles the engine in a container, and
+  `mrg run` builds the bitstream locally with it by default;
+* bash, curl, unzip, git and python3 (for `build_image.sh`);
+* the SDK: `pip install manhattan-reasoning-gym`;
+* an account with cloud board access. The boards are in beta, so your GitHub
+  account has to be on the allowlist: `mrg login` signs you in, and if your
+  account isn't approved yet it tells you where to apply (see
+  [Authentication](../../README.md#authentication-cloud-only)).
+
+Then, from the root of a clone of this repo, two commands (the first only
+once), and `mrg reset` when you're done:
 
 ```bash
 examples/doom/build_image.sh                       # once: examples/doom/build/doom.img
 mrg run examples/doom/client_sdk.py --view
+mrg reset                                          # when you're done: frees the board
 ```
 
-`build_image.sh` needs bash, curl, unzip, git, python3 and docker. It
-downloads Freedoom and doomgeneric (neither is in this repo), checks them
-against pinned hashes, compiles the engine in the `mrg-sandbox` image and lays
-out `build/doom.img` (about 14 MB). `mrg run` then builds the bitstream (locally
+`build_image.sh` downloads Freedoom and doomgeneric (neither is in this
+repo), checks them against pinned hashes, compiles the engine in the
+`mrg-sandbox` image and lays out `build/doom.img` (about 14 MB). `mrg run` then builds the bitstream (locally
 by default, `--cloud` to build in the service), writes the image to your
 board's flash at offset 0x100000 before loading the bitstream, and erases it
 when the session ends. Writing the image adds about two minutes to the start.
@@ -31,8 +43,13 @@ when the session ends. Writing the image adds about two minutes to the start.
 `client_sdk.py` waits for the engine, prints its console, starts a new game
 (Esc, New Game, episode 1, default skill) and measures the frame rate. With
 `--view` the page stays open afterwards: click the picture and play (arrows or
-WASD to move, F or X to fire, E or Space to open doors, Esc for the menu). The
-board stays reserved: `mrg reset` frees it.
+WASD to move, F or X to fire, E or Space to open doors, Esc for the menu).
+
+Run `mrg reset` when you're done, with or without `--view`. With `--view` the
+board stays reserved after you stop playing (Ctrl-C) until you reset it; the
+script reminds you. Without `--view` the script releases the board itself
+when it finishes, or fails, which is the same as `mrg reset`; running
+`mrg reset` afterwards makes sure (if you hold no session it just says so).
 
 ```text
 flash mode quad, status 0x40
@@ -43,6 +60,7 @@ Z_Init: Init zone memory allocation daemon.
 title screen: 52.5 fps
 E1M1, nobody watching: 12.0 fps
 saved doom.png
+the board stays reserved for the live view; run `mrg reset` when you are done
 ```
 
 ![E1M1 on a board](https://raw.githubusercontent.com/ManhattanReasoning/manhattan-reasoning-sdk/main/examples/doom/doom.png)
@@ -157,6 +175,8 @@ CPU waits on flash about a quarter of the time.
   (`sim/test/`, committed as `test.bin`, 2 KB) and checks the console,
   framebuffer pages, dirty bits, keys, the frame gate, CPU restart and that
   nothing reads below flash 0x100000 (Verilator);
+* `client_sdk.py` releases the board when it ends or fails without
+  `--view`, and keeps it (with a reminder) under `--view`;
 * a local synthesis (skips without docker).
 
 The Verilator harness also runs the real engine: build `doom.img`, place it
