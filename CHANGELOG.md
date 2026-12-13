@@ -12,7 +12,10 @@
   also available.
 - `app.frames()` yields `Frame`s: RGB332 `pixels`, the pages that changed,
   and `png()`/`save_png()`. `mode="dirty"` (default: only the pages the
-  design marked) or `"full"`. `depth=2` frames are kept in flight.
+  design marked) or `"full"`. Several frames are kept in flight: 6 when
+  the server's relay says (in its WebSocket handshake,
+  `X-MRG-Stream-Pipeline`) that it pipelines requests to the board, else 2;
+  `depth=` sets it.
   `VgaLayout.detect(app)` finds the framebuffer.
 - `app.firmware_info()` reports the board firmware's protocol version, its
   bulk-read ops and the Ethernet link speed. With firmware that has the ops

@@ -142,6 +142,11 @@ class HttpTransport:
         stall."""
 
 
+#: Handshake response header in which the server's /stream relay says how
+#: many requests it keeps in flight to the board (see ``relay_pipeline``).
+RELAY_PIPELINE_HEADER = "X-MRG-Stream-Pipeline"
+
+
 class WebSocketTransport:
     """One WebSocket to the FPGA: opened on first use and kept open until closed.
 
@@ -214,6 +219,22 @@ class WebSocketTransport:
             response = self._transact(request, what)
             if not response.ok:
                 raise RuntimeError(f"{what} failed")
+
+    @property
+    def relay_pipeline(self) -> int:
+        """How many requests the server's relay keeps in flight to the board,
+        as its WebSocket handshake said (``X-MRG-Stream-Pipeline``); 1 for a
+        relay that doesn't say, which forwards one request at a time, or when
+        no socket is open yet. Deeper pipelining only helps when this is > 1.
+        """
+        conn = self._conn
+        response = getattr(conn, "response", None) if conn is not None else None
+        if response is None:
+            return 1
+        try:
+            return max(1, int(response.headers.get(RELAY_PIPELINE_HEADER, "1")))
+        except ValueError:
+            return 1
 
     def transact_raw(self, payload: bytes, what: str = "a board call") -> bytes:
         """Send one raw request and return its raw reply (any status)."""
