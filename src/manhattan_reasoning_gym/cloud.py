@@ -14,14 +14,20 @@ from ._app import App, RegisterMap
 from ._build_choice import LocalBuildUnavailable
 from ._client import ReclockError, get_session, list_sessions, release_session
 from ._transport import CallAborted
+from ._vga import Frame, VgaLayout, key_code
+from ._viewer import Viewer
 
 __all__ = [
     "App",
     "CallAborted",
+    "Frame",
     "LocalBuildUnavailable",
     "ReclockError",
     "RegisterMap",
+    "VgaLayout",
+    "Viewer",
     "get_session",
+    "key_code",
     "list_sessions",
     "release_session",
     "secret",
