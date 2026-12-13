@@ -187,3 +187,53 @@ def test_synth(tmp_path):
     assert rep.ok
     # The 64000-byte framebuffer, the CPU RAM and the line cache are block RAM.
     assert rep.synth_cells.get("DP16KD", 0) >= 150
+
+
+def _client(monkeypatch, argv):
+    """client_sdk.py with a board that is not the doom design (main fails at
+    once) and a recorded release()."""
+    pytest.importorskip("manhattan_reasoning_gym")
+    spec = importlib.util.spec_from_file_location("doom_client", HERE / "client_sdk.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    released = []
+    monkeypatch.setattr(mod.app, "read", lambda addr, count=1: 0)
+    monkeypatch.setattr(mod.app, "release", lambda: released.append(1) or "job-1")
+    monkeypatch.setattr(sys, "argv", argv)
+    return mod, released
+
+
+def test_client_releases_board_on_error(monkeypatch, capsys):
+    mod, released = _client(monkeypatch, ["mrg", "run", "client_sdk.py"])
+    with pytest.raises(AssertionError, match="not the doom design"):
+        mod.main()
+    assert released == [1]
+    assert "board released" in capsys.readouterr().out
+
+
+def test_client_release_failure_keeps_original_error(monkeypatch, capsys):
+    mod, _ = _client(monkeypatch, ["mrg", "run", "client_sdk.py"])
+
+    def boom():
+        raise ConnectionError("service unreachable")
+
+    monkeypatch.setattr(mod.app, "release", boom)
+    with pytest.raises(AssertionError):
+        mod.main()
+    assert "run `mrg reset`" in capsys.readouterr().out
+
+
+def test_client_keeps_board_for_live_view(monkeypatch, capsys):
+    mod, released = _client(monkeypatch, ["mrg", "run", "client_sdk.py", "--view"])
+    with pytest.raises(AssertionError):
+        mod.main()
+    assert released == []
+    assert "run `mrg reset` when you are done" in capsys.readouterr().out
+
+
+def test_client_releases_board_after_a_good_run(monkeypatch, capsys):
+    mod, released = _client(monkeypatch, ["mrg", "run", "client_sdk.py"])
+    monkeypatch.setattr(mod, "play", lambda: None)
+    mod.main()
+    assert released == [1]
+    assert "board released (reset job job-1)" in capsys.readouterr().out

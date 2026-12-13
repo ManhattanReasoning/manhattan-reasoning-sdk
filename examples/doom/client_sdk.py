@@ -5,11 +5,14 @@ from the session's flash image; you watch and play in your browser.
     mrg run examples/doom/client_sdk.py --view
 
 main() waits for the engine, prints its console, starts a new game (E1M1)
-and measures the frame rate. With --view the page stays open afterwards:
+and measures the frame rate. Without --view it then releases the board
+(also when something fails). With --view the page stays open afterwards:
 click the picture and play (arrows or WASD, F or X fires, E or Space opens
-doors, Esc for the menu). The board stays reserved: `mrg reset` frees it.
+doors, Esc for the menu). The board stays reserved until you run
+`mrg reset`, so run it when you are done playing.
 """
 
+import sys
 import time
 from pathlib import Path
 
@@ -68,8 +71,40 @@ def fps(app, seconds=5.0):
     return (f1 - f0) / (((t1 - t0) & 0xFFFFFFFF) / 1e6)
 
 
+def viewing():
+    """True under `mrg run ... --view`: the live view outlives main()."""
+    return "--view" in sys.argv[1:]
+
+
 @app.local_entrypoint()
 def main():
+    if viewing():
+        try:
+            play()
+        finally:
+            print(
+                "the board stays reserved for the live view; "
+                "run `mrg reset` when you are done"
+            )
+        return
+    played = False
+    try:
+        play()
+        played = True
+    finally:
+        # Same effect as `mrg reset`: the session ends, the board is wiped
+        # (flash image included) and freed. A failed release must not hide
+        # the error that got us here.
+        try:
+            job = app.release()
+            print(f"board released (reset job {job})" if job else "board released")
+        except Exception as exc:
+            print(f"could not release the board ({exc}); run `mrg reset`")
+            if played:
+                raise
+
+
+def play():
     assert app.read(Regs.ID) == 0x444F4F4D, "not the doom design"
     st = app.read(Regs.STATUS)
     print(
