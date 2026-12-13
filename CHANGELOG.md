@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## 0.8.0 (2026-12-13)
 
 ### Added
 - Per-session flash data. `App(..., flash_image="data.bin")` or
@@ -24,12 +24,13 @@
   `X-MRG-Stream-Pipeline`) that it pipelines requests to the board, else 2;
   `depth=` sets it.
   `VgaLayout.detect(app)` finds the framebuffer.
-- `app.firmware_info()` reports the board firmware's protocol version, its
-  bulk-read ops and the Ethernet link speed. With firmware that has the ops
-  (mrg-sandbox firmware protocol version 2), a frame is one request: on a
-  live board, 160 x 120 runs at about 38 fps with only changed pages (30
-  fps full). Older firmware is detected safely and gets the same frames from
-  pipelined page reads (~7 fps changed pages, ~3 fps full).
+- `app.firmware_info()` reports the board's protocol version, its
+  bulk-read ops and the Ethernet link speed. With the ops (protocol version
+  2, which every board answers), a frame is one request: on a live board,
+  160 x 120 with 6 frames in flight streams at about 47 fps from a client
+  250 ms from the service and at 250 fps or more from 14 ms away (README,
+  "Live framebuffer view"). Older firmware is detected safely and gets the
+  same frames from pipelined page reads, at a few frames per second.
 - `app.read_fifo(addr, count)` reads one register `count` times, for a FIFO
   pop port. On new firmware that is one request of any length; otherwise
   the reads are pipelined.
@@ -43,6 +44,15 @@
   adapter's `x`/`y`/`colour`/`plot` port. It comes with a Verilator model
   (`vga_sim.py`) that stands in for the server and the firmware, so the
   view runs without a board.
+
+### Changed
+- The pinned build image is now mrg-sandbox `1b82941daa94` (the one the
+  cloud build runs). It builds the board platform the service now runs: no
+  CPU on the board, the network stack and an Etherbone bridge in gateware.
+  Designs, the Wishbone contract and `read`/`write` are unchanged, and
+  bitstreams built by older SDKs (on the previous image) still run.
+  Its SoC also wires the read-only SPI flash ports, including the quad-read
+  engine (`spiflash_rd_*`, mrg-sandbox `examples/spiflash_quad`).
 
 ## 0.7.1 (2026-12-04)
 

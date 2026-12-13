@@ -59,9 +59,9 @@ CLOUD_PLATFORM = "linux/amd64"
 #: The reference is ``repo@digest`` (no tag): every Docker version resolves
 #: that form, pulling by digest and inspecting by it.
 SANDBOX_IMAGE_REPO = "ghcr.io/manhattanreasoning/mrg-sandbox"
-SANDBOX_IMAGE_TAG = "78f83a81342f"
+SANDBOX_IMAGE_TAG = "1b82941daa94"
 SANDBOX_IMAGE_DIGEST = (
-    "sha256:63d944155353a114e736cc6f73c03c4a6bdce96e38a29a24d24398729aa51fcd"
+    "sha256:f2d8ac33821e5949faa87c953d8ff9039c9e5fc752bca40b6c328c574fd83975"
 )
 SANDBOX_IMAGE = f"{SANDBOX_IMAGE_REPO}@{SANDBOX_IMAGE_DIGEST}"
 

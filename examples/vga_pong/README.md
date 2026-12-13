@@ -34,13 +34,18 @@ keyboard:
 ```text
 firmware protocol v2 (one request per frame)
 framebuffer 160x120, 19 pages
-20 frames at 36.2 fps
+20 frames at 20.4 fps
 saved vga_pong.png
-score 0, misses 1, steps 412
+score 0, misses 3, steps 317
 ```
 
-With older board firmware the first line says `v1 (page-by-page fallback)`
-and frames come at about 7 per second.
+The frame rate depends on the round trip between your machine and the
+service: that run was about 250 ms away, where 20 frames include filling
+the pipeline (up to 6 frames in flight) and a longer stream runs at about
+47 fps. From about 14 ms away the view streams at 250 fps or more. The
+[SDK README](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk#live-framebuffer-view-appshow--mrg-run---view)
+has the measured table. With older board firmware the first line says
+`v1 (page-by-page fallback)` and frames come at a few per second.
 
 ## The adapter: `mrw_vga_adapter.v`
 
