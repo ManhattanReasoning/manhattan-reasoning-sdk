@@ -11,6 +11,27 @@ engine. You watch and play in your browser through the SDK's live view.
 Source: [`examples/doom/`](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk/tree/main/examples/doom)
 in the `manhattan-reasoning-sdk` repo.
 
+## Watch it
+
+[![Doom E1M1 drawn by the FPGA: the pistol firing at two monsters](https://docs.manhattanreasoning.com/assets/doom/doom-demo-poster.png)](https://docs.manhattanreasoning.com/assets/doom/doom-demo.mp4)
+
+[The video](https://docs.manhattanreasoning.com/assets/doom/doom-demo.mp4)
+(63 s, 12.6 MB) is a minute of E1M1 on Hurt Me Plenty: the hall and the
+south room, then north for the shotgun and into the cave for the armor,
+twelve kills. Every picture in it was drawn by this design on a cloud board
+and copied out whole over the network.
+
+The player is a small bot, not a person. It played the level in a simulator
+of this exact design, and its moves were saved as a standard Doom demo. The
+board then played that demo back with `-timedemo`, which draws one frame per
+game tic, while a recorder copied the frames out. Doom replays a demo the
+same way every time, so we could check the board against the simulator. Each
+of the 1,649 frames the recorder caught matches the simulator's frame for the
+same tic pixel for pixel, and so does the last frame. The other frames went
+by before the recorder got to them: each copy is a network round trip, and
+this one was made far from the boards. The video holds the previous picture
+for those, so it plays at true game speed with a slight stutter.
+
 ## Run it
 
 You need:
@@ -22,7 +43,7 @@ You need:
 * an account with cloud board access. The boards are in beta, so your GitHub
   account has to be on the allowlist: `mrg login` signs you in, and if your
   account isn't approved yet it tells you where to apply (see
-  [Authentication](../../README.md#authentication-cloud-only)).
+  [Authentication](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk#authentication-cloud-only)).
 
 Then, from the root of a clone of this repo, two commands (the first only
 once), and `mrg reset` when you're done:
@@ -163,7 +184,7 @@ CPU waits on flash about a quarter of the time.
 | 0x084 | HOLD_MS | longest hold before a frame is skipped (max 450 ms) |
 | 0x08C-0x0A4 | gate counters | holds, delivered, skipped, aborted, engine timeouts, tears, held cycles |
 | 0x0A8 / 0x0AC | FRAME_FIFO / count | engine frame number of each delivered frame |
-| 0x300-0x7FC | live view adapter | as in [vga_pong](../vga_pong/README.md) |
+| 0x300-0x7FC | live view adapter | as in [vga_pong](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk/tree/main/examples/vga_pong) |
 
 ## Tests
 
