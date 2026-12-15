@@ -74,7 +74,7 @@ def drain():
 
 
 a.write(0x080, 1 if NOGATE else 2)
-a.write(0x084, 480)  # hold a frame up to 480 ms for a slow round trip
+a.write(0x084, 450)  # hold a frame up to 450 ms (the most the gate allows)
 time.sleep(0.2)
 drain()
 stop = threading.Event()

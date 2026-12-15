@@ -478,6 +478,7 @@ module doom_soc #(
     localparam [2:0] G_IDLE = 3'd0, G_HELD = 3'd1, G_SWEEP = 3'd2, G_REL = 3'd3;
     reg  [1:0]  gate_mode;
     reg  [15:0] hold_ms;
+    localparam [15:0] HOLD_MS_MAX = 16'd450;  // < the engine's 500 ms timeout
     reg  [2:0]  gstate;
     reg  [15:0] gseq;
     reg  [31:0] held_frame;
@@ -629,7 +630,11 @@ module doom_soc #(
                     9'h002: run       <= wb_dat_w[0];
                     9'h004: flash_cfg <= wb_dat_w[2:0];
                     9'h020: gate_mode <= wb_dat_w[1:0];
-                    9'h021: hold_ms   <= wb_dat_w[15:0];
+                    // Kept below the engine's own 500 ms gate timeout
+                    // (mrw_gate_wait): a longer hold drops the engine's 'T'
+                    // and leaves the gate off for the rest of the run.
+                    9'h021: hold_ms   <= (wb_dat_w[15:0] > HOLD_MS_MAX)
+                                         ? HOLD_MS_MAX : wb_dat_w[15:0];
                     9'h007: host_mbox <= wb_dat_w;
                     9'h009: usec_div  <= (wb_dat_w[15:0] == 16'd0) ? 16'd1 : wb_dat_w[15:0];
                     9'h00A: boot_hi   <= wb_dat_w[31:12];

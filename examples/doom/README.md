@@ -111,7 +111,9 @@ The gate is entirely in hardware and works with the SDK's ordinary
 * the engine is released as soon as every page of the held frame has been
   read, or 5 ms after the reads stop (a reader that went away);
 * a frame nobody picks up within `HOLD_MS` (host 0x084, default 100 ms) is
-  released unread and counted as skipped;
+  released unread and counted as skipped. Writes above 450 ms are clamped to
+  450: the engine stops waiting at 500 ms on its own, and a longer hold would
+  turn the gate off;
 * each delivered frame's engine frame number goes into a FIFO (host 0x0A8), so
   a recorder can prove that no frame was lost.
 
@@ -158,7 +160,7 @@ CPU waits on flash about a quarter of the time.
 | 0x04C | FRAME | frames the engine has finished (bit 31: drawing now) |
 | 0x054-0x060 | L2 counters | words hit, words streamed, CPU wait cycles, flash bytes |
 | 0x080 | GATE_MODE | see above |
-| 0x084 | HOLD_MS | longest hold before a frame is skipped |
+| 0x084 | HOLD_MS | longest hold before a frame is skipped (max 450 ms) |
 | 0x08C-0x0A4 | gate counters | holds, delivered, skipped, aborted, engine timeouts, tears, held cycles |
 | 0x0A8 / 0x0AC | FRAME_FIFO / count | engine frame number of each delivered frame |
 | 0x300-0x7FC | live view adapter | as in [vga_pong](../vga_pong/README.md) |
