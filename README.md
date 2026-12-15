@@ -354,6 +354,11 @@ bus; the port list and timing are in its
 ("SPI flash"). Sent as `flash_image=`, 1 MiB of data streams back through
 that example at 12.5 MB/s on a live board, byte for byte.
 
+[`examples/doom`](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk/tree/main/examples/doom)
+is a bigger user: a RISC-V CPU in the design runs Freedoom from a 14 MB
+`flash_image=` through that engine, with a line cache in front of it, and
+you play it in the live view (`mrg run examples/doom/client_sdk.py --view`).
+
 A server that doesn't support flash images yet raises
 `FlashImageUnsupported`, and its job is cancelled; nothing is flashed.
 
