@@ -4,17 +4,18 @@
 
 ### Added
 - Share links. `mrg share` (or `app.share()`) makes a public link to your
-  session's framebuffer: anyone with the URL watches it in a browser, with
+  session's live view and keyboard: anyone with the URL watches in a browser, with
   no account and nothing running on your machine. `--play`
   (`app.share("play")`) lets viewers' keys reach the design's virtual
   keyboard, `--watch` switches back, `--revoke` (`link.revoke()`) ends the
   link. A link ends with its session (`mrg reset` or the session's time
   limit, `link.ends_at`). `app.share_link()` returns the session's link, or
-  None. `mrg run ... --view --share [--share-mode play]` makes the link when
+  None. `link.channels` lists what the link shares (the server's channel
+  descriptions; unknown types are kept as given). `mrg run ... --view --share [--share-mode play]` makes the link when
   the entrypoint returns instead of opening a local view, prints it and
   opens it (`$MRG_NO_BROWSER` prints only). Clear errors when your own
   live view holds the board's stream (`stream_busy`), when the design has
-  no framebuffer (`no_framebuffer`), and from a server without share links
+  nothing to share (`no_channels`), and from a server without share links
   (`ShareUnsupported`).
 
 ### Changed

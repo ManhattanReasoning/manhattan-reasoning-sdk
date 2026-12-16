@@ -504,6 +504,9 @@ def _print_share(link: _share.ShareLink, *, created: bool = False) -> None:
         f"  {'lasts until:':<13} {_when(link.ends_at)} "
         "(the session's limit; 'mrg reset' ends it sooner)"
     )
+    shares = _channels_text(link.channels)
+    if shares:
+        print(f"  {'shares:':<13} {shares}")
     seats = f" of {link.max_viewers}" if link.max_viewers else ""
     print(f"  {'watching:':<13} {link.viewers}{seats}")
     other = "--watch" if link.mode == "play" else "--play"
@@ -511,6 +514,22 @@ def _print_share(link: _share.ShareLink, *, created: bool = False) -> None:
         f"  'mrg share {other}' switches it, 'mrg share --revoke' ends it",
         _DIM,
     ))
+
+
+def _channels_text(channels: list[dict]) -> str:
+    """``live view 160x120, keyboard``: what a link shares, by channel."""
+    words = []
+    for ch in channels:
+        kind = ch.get("type")
+        if kind == "framebuffer":
+            size = (f" {ch['width']}x{ch['height']}"
+                    if ch.get("width") and ch.get("height") else "")
+            words.append(f"live view{size}")
+        elif kind == "keys":
+            words.append("keyboard")
+        elif isinstance(kind, str) and kind:
+            words.append(kind)
+    return ", ".join(words)
 
 
 def _share_after_run(app, mode: str | None) -> None:
@@ -1647,10 +1666,11 @@ def main() -> None:
     share_p = sub.add_parser(
         "share", parents=[common, session_opt],
         help="make (or show) a public link where anyone can watch, or play, "
-             "your session's framebuffer in a browser",
-        description="Make a share link for your session's framebuffer (an "
-                    "mrw_vga_adapter), or show the one it has. Anyone with "
-                    "the link can watch it in a browser, no account needed. "
+             "your session's live view and keyboard in a browser",
+        description="Make a share link for your session's live view and "
+                    "keyboard (an mrw_vga_adapter), or show the one it "
+                    "has. Anyone with the link can watch it in a browser, "
+                    "no account needed. "
                     "The link ends with the session ('mrg reset' or its "
                     "time limit), or with --revoke.",
     )

@@ -1,8 +1,11 @@
-"""Share links: a public page where anyone with the link watches (or plays)
-the framebuffer of one of your sessions, with no account.
+"""Share links: a public page where anyone with the link uses one of your
+sessions' **channels** (phase 1: its live view and keyboard), with no account.
 
-The server reads the frames itself and serves them to every viewer, so
-nothing runs on your machine once the link exists. A link belongs to one
+A channel is one way of talking to the design, of a known type
+(``framebuffer``, ``keys``; more types later). The server finds the
+design's channels itself, serves them to every viewer, and nothing runs on
+your machine once the link exists. This module doesn't assume any channel
+type: ``ShareLink.channels`` is what the server reports. A link belongs to one
 session and ends with it. While it is open, the server keeps the session's
 board stream for the share page: your own ``/stream`` (``App.frames()``,
 ``App.show()``, WebSocket ``read``/``write``) is refused, and HTTP
@@ -32,9 +35,9 @@ _HINTS = {
         "Close the local viewer (Ctrl-C on 'mrg run --view', or "
         "viewer.close()) and any script reading frames, then share again."
     ),
-    "no_framebuffer": (
-        "This design has no framebuffer the share page can show: there is "
-        "no mrw_vga_adapter at byte 0x300 (see examples/vga_pong)."
+    "no_channels": (
+        "This design has nothing to share: no live view adapter found "
+        "(an mrw_vga_adapter at byte 0x300; see examples/vga_pong)."
     ),
     "session_not_found": (
         "No such session, it has ended, or it isn't yours. "
@@ -49,7 +52,7 @@ _HINTS = {
 
 class ShareError(RuntimeError):
     """The server refused a share-link call. ``code`` is its error code
-    (``stream_busy``, ``no_framebuffer``, ``session_not_found``,
+    (``stream_busy``, ``no_channels``, ``session_not_found``,
     ``share_not_found``, ``board_unavailable``, ...), ``status`` the HTTP
     status."""
 
@@ -84,8 +87,12 @@ class ShareLink:
     """A share link of one of your sessions.
 
     ``url`` is the page to send people; anyone who has it can open it.
-    ``mode`` is ``"watch"`` (viewers only watch) or ``"play"`` (their keys
-    reach the design's virtual keyboard; all players share it). ``ends_at``
+    ``mode`` is ``"watch"`` (viewers get the design's output, their input is
+    ignored) or ``"play"`` (their input reaches the design too, for example
+    keys to its virtual keyboard; all players share it). ``channels`` is
+    what the link shares, as the server describes it: a list of dicts with
+    at least ``id`` and ``type`` (``"framebuffer"`` with its size and
+    format, ``"keys"``, and later other types). ``ends_at``
     is the latest the link can last, the session's own limit (None when the
     server doesn't know it); ``mrg reset`` or releasing the session ends it
     sooner. ``viewers``/``max_viewers`` are as of the last call.
@@ -94,6 +101,7 @@ class ShareLink:
     url: str
     mode: str
     session_id: str
+    channels: list[dict] = field(default_factory=list)
     token: str = field(default="", repr=False)
     created_at: datetime | None = None
     ends_at: datetime | None = None
@@ -112,6 +120,8 @@ class ShareLink:
             url=data["url"],
             mode=data.get("mode", "watch"),
             session_id=session_id,
+            channels=[c for c in data.get("channels") or []
+                      if isinstance(c, dict)],
             token=data.get("token", ""),
             created_at=_parse_time(data.get("created_at")),
             ends_at=_parse_time(data.get("ends_at")),
@@ -126,9 +136,14 @@ class ShareLink:
         fresh = ShareLink.from_json(
             data, self.session_id, self._api_key, self._api_url, self._on_revoke
         )
-        for name in ("url", "mode", "token", "created_at", "ends_at",
+        for name in ("url", "mode", "channels", "token", "created_at", "ends_at",
                      "viewers", "max_viewers"):
             setattr(self, name, getattr(fresh, name))
+
+    def channel(self, type: str) -> dict | None:
+        """The first channel of this ``type`` (``"framebuffer"``,
+        ``"keys"``, ...), or None if the link has none."""
+        return next((c for c in self.channels if c.get("type") == type), None)
 
     def set_mode(self, mode: str) -> ShareLink:
         """Switch the link to ``"watch"`` or ``"play"``; viewers already on
