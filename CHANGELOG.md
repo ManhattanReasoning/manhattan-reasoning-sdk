@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### Added
+- Share links. `mrg share` (or `app.share()`) makes a public link to your
+  session's framebuffer: anyone with the URL watches it in a browser, with
+  no account and nothing running on your machine. `--play`
+  (`app.share("play")`) lets viewers' keys reach the design's virtual
+  keyboard, `--watch` switches back, `--revoke` (`link.revoke()`) ends the
+  link. A link ends with its session (`mrg reset` or the session's time
+  limit, `link.ends_at`). `app.share_link()` returns the session's link, or
+  None. `mrg run ... --view --share [--share-mode play]` makes the link when
+  the entrypoint returns instead of opening a local view, prints it and
+  opens it (`$MRG_NO_BROWSER` prints only). Clear errors when your own
+  live view holds the board's stream (`stream_busy`), when the design has
+  no framebuffer (`no_framebuffer`), and from a server without share links
+  (`ShareUnsupported`).
+
+### Changed
+- While a session is shared, the server keeps the board's stream for the
+  share page: `app.share()` closes the App's WebSocket and its
+  `read`/`write` go over HTTP until the link is revoked. A WebSocket refused
+  for that reason says so.
+
 ## 0.8.0 (2026-12-13)
 
 ### Added
