@@ -500,13 +500,13 @@ def _print_share(link: _share.ShareLink, *, created: bool = False) -> None:
     head = "share link created" if created else "share link"
     print(f"{head} ({link.mode}: {_who(link.mode)}):")
     print(f"\n  {_c(link.url, _BOLD)}\n")
+    shares = _channels_text(link.channels)
+    if shares:
+        print(f"  {'shares:':<13} {shares}")
     print(
         f"  {'lasts until:':<13} {_when(link.ends_at)} "
         "(the session's limit; 'mrg reset' ends it sooner)"
     )
-    shares = _channels_text(link.channels)
-    if shares:
-        print(f"  {'shares:':<13} {shares}")
     seats = f" of {link.max_viewers}" if link.max_viewers else ""
     print(f"  {'watching:':<13} {link.viewers}{seats}")
     other = "--watch" if link.mode == "play" else "--play"
