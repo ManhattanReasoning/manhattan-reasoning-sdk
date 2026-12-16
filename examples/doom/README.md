@@ -74,8 +74,8 @@ mrg run examples/doom/client_sdk.py --view --share                    # anyone w
 mrg run examples/doom/client_sdk.py --view --share --share-mode play  # ... and play
 ```
 
-The link is printed and opened in your browser once the script has started
-the game. Anyone who has it can watch, and it lasts until `mrg reset` or the
+The link is printed and opened in your browser as soon as the board is up,
+so viewers see the engine start and the script start a new game. Anyone who has it can watch, and it lasts until `mrg reset` or the
 session's time limit. `mrg share --play`, `--watch` and `--revoke` change it
 later. See
 [Share your game](https://docs.manhattanreasoning.com/guides/share/).

@@ -439,14 +439,12 @@ def cmd_run(args: argparse.Namespace) -> None:
                 raise
             sys.exit(message)
 
+    link = None
     if share:
-        # The share page reads the frames on the server, through the board's
-        # stream, so no local viewer may hold it. The link is made once the
-        # entrypoint is done with its own connection.
-        print(
-            f"[{app.name}] the share link comes when the entrypoint returns",
-            flush=True,
-        )
+        # The board is up: share it now, before the entrypoint runs (which
+        # may never return). The script's own connection is relayed next to
+        # the share page, so it keeps working; no local viewer is opened.
+        link = _share_board(app, getattr(args, "share_mode", None))
     viewer = None
     if getattr(args, "view", False) and not share:
         try:
@@ -468,8 +466,12 @@ def cmd_run(args: argparse.Namespace) -> None:
             viewer.close()
             if viewer.error:
                 print(f"[{app.name}] live view stopped: {viewer.error}", flush=True)
-    if share:
-        _share_after_run(app, getattr(args, "share_mode", None))
+    if link is not None:
+        print(
+            f"[{app.name}] still shared at {link.url} until you run "
+            "'mrg reset' or the session reaches its time limit",
+            flush=True,
+        )
 
 
 def _open_in_browser(url: str) -> None:
@@ -532,7 +534,7 @@ def _channels_text(channels: list[dict]) -> str:
     return ", ".join(words)
 
 
-def _share_after_run(app, mode: str | None) -> None:
+def _share_board(app, mode: str | None) -> _share.ShareLink:
     """``mrg run --view --share``: make the link, print and open it."""
     try:
         link = app.share(mode)
@@ -556,6 +558,7 @@ def _share_after_run(app, mode: str | None) -> None:
         "run 'mrg reset' or the session reaches its time limit",
         flush=True,
     )
+    return link
 
 
 def cmd_share(args: argparse.Namespace) -> None:
@@ -1518,7 +1521,7 @@ def main() -> None:
                             "the default) or every page each frame (full)")
     run_p.add_argument("--share", action="store_true",
                        help="with --view: instead of a local view, make a "
-                            "public share link once the entrypoint returns, "
+                            "public share link as soon as the board is up, "
                             "print it and open it ($MRG_NO_BROWSER=1: print "
                             "only). Anyone with the link can watch; the game "
                             "stays up until 'mrg reset' or the session limit")

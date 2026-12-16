@@ -522,6 +522,41 @@ def test_session_ended_while_idle_is_not_reconnected(server, transports):
     assert t._conn is None
 
 
+def test_moved_while_idle_reconnects_by_itself(server, transports):
+    # A share link was made (or ended): the server closes the owner's socket
+    # with 4412 and the next call simply reconnects.
+    t = transports(server)
+    t.write(0x0, [1])
+    for ws in list(server.sockets):
+        ws.close(4412, "moved: reconnect")
+    assert _wait_until(lambda: server.ended == 1)
+    t.write(0x0, [2])
+    assert len(server.paths) == 2
+    assert len(server.requests) == 2  # nothing was sent twice
+
+
+def test_moved_during_a_call_fails_it_clearly_then_reconnects(server, transports):
+    t = transports(server)
+    server.close_with = (4412, "moved: reconnect")
+    with pytest.raises(_transport.StreamMoved, match="may or may not have run") as exc:
+        t.write(0x0, [1])
+    assert isinstance(exc.value, ConnectionError)
+    assert "next call reconnects" in str(exc.value)
+    assert len(server.requests) == 1  # not re-sent behind the caller's back
+    server.close_with = None
+    t.write(0x0, [2])
+    assert len(server.paths) == 2
+
+
+def test_moved_during_a_pipelined_read_raises_stream_moved(server, transports):
+    t = transports(server)
+    server.close_with = (4412, "moved: reconnect")
+    with pytest.raises(_transport.StreamMoved):
+        list(t.iter_many([bytes(8)] * 4, depth=2))
+    server.close_with = None
+    assert len(t.transact_many([bytes(8)] * 3, depth=2)) == 3
+
+
 def test_threads_sharing_a_transport_get_their_own_replies(server, transports):
     t = transports(server)
     results: dict[int, list[int]] = {0: [], 1: []}

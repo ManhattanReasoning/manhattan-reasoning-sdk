@@ -368,9 +368,6 @@ class App:
         self._viewers: list = []
         # (session_id, FirmwareInfo) once firmware_info() has asked the board.
         self._firmware_info: tuple | None = None
-        # The transport read/write used before share() moved them to HTTP
-        # (the share page holds the board's stream); restored on revoke.
-        self._transport_before_share: str | None = None
         _registry.append(self)
 
     def local_entrypoint(self) -> Callable:
@@ -552,40 +549,26 @@ class App:
         The link lasts until the session ends (``mrg reset``, ``release()``,
         or the session's time limit, ``link.ends_at``) or until revoked.
 
-        The server reads the frames for the share page itself, using the
-        board's stream, so it must be free: a ``show()`` viewer on this App
-        must be closed first. This App's own WebSocket is closed for you,
-        and its ``read``/``write`` go over HTTP while the link is open
-        (slower, but they keep working); ``frames()`` and ``show()`` don't
-        work until the link is revoked.
+        Your own connection keeps working while the link is open: the
+        server relays it alongside the share page, with priority, so
+        ``read``/``write``/``frames()``/``show()`` go on at full speed.
+        Making or ending a link moves that connection (the server closes it
+        with 4412); an idle connection reconnects by itself, ``frames()``
+        and ``show()`` start again with a full frame, and a single call
+        caught waiting for its reply at that moment raises
+        ``mrg.cloud.StreamMoved`` (it may or may not have run; the next
+        call reconnects).
 
-        Raises ``ShareError`` (``.code``: ``stream_busy``,
-        ``no_channels``, ``session_not_found``, ...) or
+        Raises ``ShareError`` (``.code``: ``no_channels``,
+        ``session_not_found``, ``board_unavailable``, ...) or
         ``ShareUnsupported`` for a server without share links.
         """
         if mode is not None:
             _share._check_mode(mode)
         self._ensure_programmed()
-        if any(v.running for v in self._viewers):
-            raise _share.ShareError(
-                409, "stream_busy",
-                "Close this App's live view first (viewer.close(), or Ctrl-C "
-                "on 'mrg run --view'): the share page needs the board's stream.",
-            )
-        freed = self._release_stream()
-        deadline = time.monotonic() + (3.0 if freed else 0.0)
-        while True:
-            try:
-                data, created = _share.create(
-                    self.session_id, mode or "watch", self.api_key, self.api_url
-                )
-                break
-            except _share.ShareError as exc:
-                # The server may take a moment to see the socket we just
-                # closed as gone.
-                if exc.code != "stream_busy" or time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.5)
+        data, created = _share.create(
+            self.session_id, mode or "watch", self.api_key, self.api_url
+        )
         link = self._share_link(data)
         if not created and mode is not None and link.mode != mode:
             link.set_mode(mode)
@@ -598,34 +581,12 @@ class App:
         if self.session_id is None:
             return None
         data = _share.get(self.session_id, self.api_key, self.api_url)
-        if data is None:
-            return None
-        self._release_stream()
-        return self._share_link(data)
+        return None if data is None else self._share_link(data)
 
     def _share_link(self, data: dict) -> _share.ShareLink:
         return _share.ShareLink.from_json(
-            data, self.session_id, self.api_key, self.api_url,
-            on_revoke=self._stream_back,
+            data, self.session_id, self.api_key, self.api_url
         )
-
-    def _release_stream(self) -> bool:
-        """Close this App's WebSocket and use HTTP for read/write while the
-        session is shared. True if a socket was open."""
-        was_open = self._connection is not None
-        self._close_connection()
-        if self.transport == _transport.WEBSOCKET:
-            self._transport_before_share = self.transport
-            self.transport = _transport.HTTP
-        return was_open
-
-    def _stream_back(self) -> None:
-        """The link is revoked: read/write may use the WebSocket again."""
-        before = self._transport_before_share
-        if before is not None and self.transport == _transport.HTTP:
-            self._close_connection()
-            self.transport = before
-        self._transport_before_share = None
 
     def press_key(
         self, key: str | int, down: bool = True, layout: _vga.VgaLayout | None = None
