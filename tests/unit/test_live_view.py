@@ -400,23 +400,23 @@ def test_release_stops_the_viewer_first(board, make_app):
 # -- the connection moves (a share link made or ended: close 4412) ----------
 
 
-def test_frames_go_on_after_the_connection_moves(board, make_app):
+def test_frames_go_on_unchanged_when_the_connection_moves(board, make_app):
     b = board()
     paint(b)
     app = make_app(b)
-    frames = app.frames(depth=2)
+    frames = app.frames(depth=3)
     first = next(frames)
     assert len(first.changed) == b.pages
     next(frames)
     b.move()
-    after = [next(frames) for _ in range(4)]
+    paint(b, seed=5)
+    with b.lock:
+        b.dirty = (1 << b.pages) - 1           # the design marks what it drew
+    seen = [next(frames) for _ in range(6)]
     assert len(b.sockets) == 2                 # reconnected once
-    # The new socket starts with a whole frame, so nothing is missed.
-    assert any(len(f.changed) == b.pages for f in after)
-    assert after[-1].pixels == b.pixels()
-    seqs = [first.seq] + [f.seq for f in after]
-    assert seqs == sorted(seqs)
-    frames.close()
+    assert seen[-1].pixels == b.pixels()       # no page was lost
+    seqs = [f.seq for f in seen]
+    assert seqs == list(range(2, 8))           # the frames just went on
 
 
 def test_frames_count_is_kept_across_a_move(board, make_app):
@@ -430,16 +430,15 @@ def test_frames_count_is_kept_across_a_move(board, make_app):
     assert [f.seq for f in got] == list(range(6))
 
 
-def test_frames_give_up_when_the_connection_keeps_moving(board, make_app):
+def test_reads_and_keys_go_on_when_the_connection_moves(board, make_app):
     b = board()
     app = make_app(b)
-    frames = app.frames(depth=2)
+    frames = app.frames(depth=3)
     next(frames)
-    with pytest.raises(mrg.cloud.StreamMoved):
-        for _ in range(_vga._MAX_MOVES + 1):
-            b.move()
-            next(frames)
-            next(frames)
+    b.move()
+    app.press_key("a")
+    next(frames)
+    assert b.keys == [_vga.key_code("a") | 0x100]
     frames.close()
 
 
@@ -451,15 +450,12 @@ def test_viewer_keeps_running_when_the_connection_moves(board, make_app):
     assert v.wait_for_frame(timeout=5) is not None
     b.move()
     paint(b, seed=9)
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and len(b.sockets) < 2:
-        time.sleep(0.02)
     n = v.frames_received
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and v.frames_received < n + 3:
         time.sleep(0.02)
     assert v.running and v.error is None
-    assert v.frames_received >= n + 3
+    assert v.frames_received >= n + 3 and len(b.sockets) == 2
     v.close()
 
 

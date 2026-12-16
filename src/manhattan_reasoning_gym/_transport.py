@@ -46,15 +46,22 @@ _CLOSE_BUSY = 4409
 # the stream must not reconnect into a refusal.
 _CLOSE_SESSION_ENDED = 4410
 
-# The board stayed busy with another operation past the server's wait; the
-# call did not run. Trying again is fine.
+# The board is busy or unavailable: it stayed busy with another operation
+# past the server's wait, or a request it was sent wasn't answered in time.
+# A call waiting for its reply may or may not have run.
 _CLOSE_BOARD_BUSY = 4503
-# The board's connection moved: a share link was made (the stream is now
-# relayed through the share broadcaster) or ended (it goes straight to the
-# board again). Not an error: reconnect. A socket closed this way while idle
-# is replaced on the next call; a call that was waiting for its reply raises
-# StreamMoved, and frames() starts again with a full frame.
+
+# The board connection moved: a share link was made (the stream is now
+# relayed next to the share page) or ended (it goes straight to the board
+# again). The server drains first: it answers every request it forwarded,
+# then closes with 4412, so a request still unanswered never reached the
+# board. The transport reconnects and re-sends those, in order; callers
+# don't notice. (A forwarded request that stalls gets 4503 instead.)
 _CLOSE_MOVED = 4412
+# More moves than this within _MOVE_WINDOW seconds is a fault, not a share
+# link being made or ended: give up rather than loop.
+_MAX_MOVES = 5
+_MOVE_WINDOW = 10.0
 
 #: Largest write burst sent as one transaction. A bigger ``write`` is split
 #: into consecutive bursts of at most this many words (a 4096-word burst makes
@@ -75,14 +82,6 @@ class CallAborted(ConnectionError):
     another thread. Like any dropped call, it may or may not have run on the
     FPGA. The session and its board are kept: the next call opens a fresh
     socket. A ``ConnectionError``, so existing handlers still catch it."""
-
-
-class StreamMoved(ConnectionError):
-    """The server moved this session's board connection (a share link was
-    made or ended) while a call was waiting for its reply. Like any dropped
-    call, it may or may not have run on the FPGA. Nothing else is wrong: the
-    next call reconnects by itself. A ``ConnectionError``, so existing
-    handlers still catch it."""
 
 
 def resolve_transport(value: str | None = None) -> str:
@@ -196,10 +195,10 @@ class WebSocketTransport:
         self._pipe_outstanding = 0
         self._pipe_replies: deque[bytes] = deque()
         self._pipe_gen = 0
-        # Close code of the last socket the server closed on us (None: none
-        # yet, or we closed it), so an iter_many that lost its socket to
-        # another call can say why.
-        self._last_close: int | None = None
+        # Every request sent on the current socket whose reply hasn't been
+        # read yet, in order: what a move (4412) re-sends on the new socket.
+        self._unanswered: deque[bytes] = deque()
+        self._moves: list[float] = []
         # Calls blocked waiting for self._lock (iter_many lets them go first).
         self._waiting = 0
         self._waiting_lock = threading.Lock()
@@ -299,13 +298,6 @@ class WebSocketTransport:
                 with self._lock:
                     if self._pipe_gen != gen and mine == 0:
                         gen = self._pipe_gen  # reconnected; nothing of ours lost
-                    if self._pipe_gen != gen and self._last_close == _CLOSE_MOVED:
-                        raise StreamMoved(
-                            "The connection to your board moved during a "
-                            "pipelined read (a share link was made or "
-                            "ended). The requests in flight may or may not "
-                            "have run on the FPGA; the next call reconnects."
-                        )
                     if self._pipe_gen != gen:
                         raise ConnectionError(
                             "Connection to your board was lost during a "
@@ -322,13 +314,12 @@ class WebSocketTransport:
                         if payload is None:
                             exhausted = True
                             break
+                        # With nothing of ours in flight, a socket that
+                        # closed while idle may be replaced; with replies
+                        # owed, only a move (4412) may replace it.
+                        self._send_locked(payload)
                         if mine == 0 and not self._pipe_replies:
-                            # Nothing of ours in flight, so a socket that
-                            # closed while idle may be replaced.
-                            self._send_locked(payload)
                             gen = self._pipe_gen
-                        else:
-                            self._conn.send(payload)
                         self._pipe_outstanding += 1
                         mine += 1
                         stepped_aside = False
@@ -346,7 +337,7 @@ class WebSocketTransport:
                 yield reply
         except websockets.exceptions.ConnectionClosed as exc:
             with self._lock:
-                self._close_locked(exc)
+                self._close_locked()
             raise _closed_error(exc, self._target, "a pipelined read") from exc
         except GeneratorExit:
             # Stopped early: read and drop the replies still in flight, so
@@ -419,15 +410,15 @@ class WebSocketTransport:
         try:
             aborts = self._aborts
             try:
-                conn = self._send_locked(payload, aborts)
+                self._send_locked(payload, aborts)
                 # Replies to pipelined requests sent before ours come first:
                 # keep them for iter_many.
                 while self._pipe_outstanding:
-                    self._pipe_replies.append(conn.recv())
+                    self._pipe_replies.append(self._recv_locked())
                     self._pipe_outstanding -= 1
-                raw = conn.recv()
+                raw = self._recv_locked()
             except websockets.exceptions.ConnectionClosed as exc:
-                self._close_locked(exc)
+                self._close_locked()
                 if self._aborts != aborts:
                     raise _aborted(what) from exc
                 raise _closed_error(exc, self._target, what) from exc
@@ -449,9 +440,54 @@ class WebSocketTransport:
         else the next off the socket."""
         if self._pipe_replies:
             return self._pipe_replies.popleft()
-        raw = self._conn.recv()
+        raw = self._recv_locked()
         self._pipe_outstanding -= 1
         return raw
+
+    def _recv_locked(self) -> bytes | str:
+        """The next reply on the socket. If the server moves the connection
+        (4412) meanwhile, reconnect, re-send what was unanswered, and keep
+        waiting: the caller gets its reply as if nothing happened."""
+        while True:
+            try:
+                raw = self._conn.recv()
+            except websockets.exceptions.ConnectionClosed as exc:
+                if not self._moved(exc):
+                    raise
+                self._move_locked(exc)
+                continue
+            if self._unanswered:
+                self._unanswered.popleft()
+            return raw
+
+    def _moved(self, exc: websockets.exceptions.ConnectionClosed) -> bool:
+        return exc.rcvd is not None and exc.rcvd.code == _CLOSE_MOVED
+
+    def _move_locked(self, exc: websockets.exceptions.ConnectionClosed) -> None:
+        """Replace a socket the server closed with 4412 and re-send, in
+        order, every request it hadn't answered (the server drained it, so
+        none of them ran). Pipelining state is kept: replies come back in the
+        same order on the new socket."""
+        now = time.monotonic()
+        self._moves = [t for t in self._moves if now - t < _MOVE_WINDOW] + [now]
+        if len(self._moves) > _MAX_MOVES:
+            self._close_locked()
+            raise ConnectionError(
+                f"The server moved the connection to your board "
+                f"{len(self._moves)} times in {_MOVE_WINDOW:.0f}s "
+                f"(server: {exc.rcvd.reason}); giving up. Nothing unanswered "
+                "had run. Try again in a moment."
+            ) from exc
+        old, self._conn = self._conn, None
+        if old is not None:
+            old.close()
+        try:
+            self._conn = _connect(self._target, self._api_key, self._api_url)
+            for payload in self._unanswered:
+                self._conn.send(payload)
+        except BaseException:
+            self._close_locked()
+            raise
 
     def _send_locked(
         self, payload: bytes, aborts: int | None = None
@@ -471,6 +507,15 @@ class WebSocketTransport:
             if aborts is not None and self._aborts != aborts:
                 self._close_locked()
                 raise _aborted("this call") from exc
+            if self._moved(exc):
+                # Moved (4412): reconnect, re-send what was unanswered,
+                # then this request.
+                self._move_locked(exc)
+                self._conn.send(payload)
+                self._unanswered.append(payload)
+                return self._conn
+            if self._unanswered:
+                raise  # replies were owed on it: a real loss
             # The socket closed while idle (server restart, network drop,
             # session ended). websockets refuses to send on a socket that
             # isn't open, so nothing reached the server and a fresh socket
@@ -483,6 +528,7 @@ class WebSocketTransport:
             self._close_locked()
             conn = self._open_locked()
             conn.send(payload)
+        self._unanswered.append(payload)
         return conn
 
     def _open_locked(self) -> websockets.sync.client.ClientConnection:
@@ -492,14 +538,10 @@ class WebSocketTransport:
             self._conn = _connect(self._target, self._api_key, self._api_url)
         return self._conn
 
-    def _close_locked(
-        self, exc: websockets.exceptions.ConnectionClosed | None = None
-    ) -> None:
-        """Drop the socket; ``exc`` is how the server closed it, if it did."""
-        rcvd = exc.rcvd if exc is not None else None
-        self._last_close = rcvd.code if rcvd is not None else None
+    def _close_locked(self) -> None:
         conn, self._conn = self._conn, None
         # Replies still owed to iter_many die with the socket.
+        self._unanswered.clear()
         self._pipe_gen += 1
         self._pipe_outstanding = 0
         self._pipe_replies.clear()
@@ -556,15 +598,11 @@ def _closed_error(
             f"Your session has ended ({rcvd.reason}). "
             "Submit your design again to get a board."
         )
-    if rcvd is not None and rcvd.code == _CLOSE_MOVED:
-        return StreamMoved(
-            f"The connection to your board moved during {what} (a share "
-            f"link was made or ended; server: {rcvd.reason}). The call may "
-            "or may not have run on the FPGA; the next call reconnects."
-        )
     if rcvd is not None and rcvd.code == _CLOSE_BOARD_BUSY:
         return ConnectionError(
-            f"Your board is busy ({rcvd.reason}). Try again in a moment."
+            f"Your board is busy or not answering ({rcvd.reason}). If {what} "
+            "had already been sent, it may or may not have run on the FPGA. "
+            "Try again in a moment."
         )
     if rcvd is not None and rcvd.code == _CLOSE_BUSY:
         # The server never forwarded this call: it closes before reading.

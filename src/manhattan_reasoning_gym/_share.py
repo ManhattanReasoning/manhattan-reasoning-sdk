@@ -10,7 +10,9 @@ type: ``ShareLink.channels`` is what the server reports.
 A link belongs to one session and ends with it. Your own connection to the
 board keeps working while a link is open: the server relays it next to the
 share page, with priority. Making or ending a link moves it (close code
-4412), and the transport reconnects; see ``_transport.StreamMoved``.
+4412) after the server has answered everything it forwarded; the
+transport reconnects and re-sends what was unanswered (see
+``_transport._CLOSE_MOVED``).
 
 Owner endpoints, all under ``/sessions/{session_id}/share``: ``POST``
 creates (or returns the existing link), ``GET`` reads, ``PATCH`` changes

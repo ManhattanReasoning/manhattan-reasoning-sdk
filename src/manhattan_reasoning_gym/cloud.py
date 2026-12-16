@@ -20,7 +20,7 @@ from ._flash_image import (
     FlashImageUnsupported,
 )
 from ._share import ShareError, ShareLink, ShareUnsupported
-from ._transport import CallAborted, StreamMoved
+from ._transport import CallAborted
 from ._vga import Frame, VgaLayout, key_code
 from ._viewer import Viewer
 
@@ -38,7 +38,6 @@ __all__ = [
     "ShareError",
     "ShareLink",
     "ShareUnsupported",
-    "StreamMoved",
     "VgaLayout",
     "Viewer",
     "get_session",
