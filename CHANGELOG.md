@@ -19,10 +19,11 @@
   (`ShareUnsupported`).
 - The WebSocket transport handles a moved connection (close code 4412,
   sent when a share link is made or ends; your connection is then relayed
-  next to the share page, or goes straight to the board again). An idle
-  socket reconnects by itself; `frames()` and the live view start again
-  with a whole frame; a call caught waiting for its reply raises
-  `StreamMoved` (a `ConnectionError`) and the next call reconnects.
+  next to the share page, or goes straight to the board again). The server
+  answers every request it forwarded before closing, so the transport
+  reconnects and re-sends the unanswered ones, pipelined reads included:
+  `read`/`write`, `frames()` and the live view carry on. A board that stops
+  answering (4503) still fails the call ("may or may not have run").
 
 ## 0.8.1 (2026-12-21)
 

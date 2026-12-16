@@ -235,11 +235,6 @@ def _word_pixels(raw: bytes) -> bytes:
     return bytes(out)
 
 
-#: frames() starts again after this many moves of the board connection
-#: (``StreamMoved``) within 10 s, then gives up and raises.
-_MAX_MOVES = 3
-
-
 def frames(
     app: App,
     layout: VgaLayout | None = None,
@@ -250,7 +245,7 @@ def frames(
     max_fps: float | None = None,
 ) -> Iterator[Frame]:
     """The generator behind ``App.frames``; see there."""
-    from ._transport import StreamMoved, WebSocketTransport
+    from ._transport import WebSocketTransport
 
     if mode not in ("dirty", "full"):
         raise ValueError("mode must be 'dirty' or 'full'")
@@ -269,54 +264,33 @@ def frames(
     if depth is None:
         depth = default_depth(conn)
     dirty = mode == "dirty" and layout.dirty_base is not None
-    sweep = info.sweep and (not dirty or info.sweep_dirty) and (
+    if info.sweep and (not dirty or info.sweep_dirty) and (
         not dirty or layout.pages <= info.dirty_max_pages
-    )
-
-    def start(remaining):
-        make = _sweep_frames if sweep else _paged_frames
-        return make(conn, layout, dirty, depth, remaining)
+    ):
+        source = _sweep_frames(conn, layout, dirty, depth, count)
+    else:
+        source = _paged_frames(conn, layout, dirty, depth, count)
 
     buf = bytearray(4 * layout.pages * layout.words_per_page)
     npix = layout.width * layout.height
     seq = 0
     min_gap = 1.0 / max_fps if max_fps else 0.0
     last = 0.0
-    moves: list[float] = []
-    source = start(count)
-    try:
-        while True:
-            try:
-                updates = next(source)
-            except StopIteration:
-                return
-            except StreamMoved:
-                # The server moved the board connection (a share link was made
-                # or ended). Frame reads only read, so start again on the new
-                # socket: its first sweep reads every page. Give up if it keeps
-                # happening.
-                now = time.monotonic()
-                moves = [t for t in moves if now - t < 10.0] + [now]
-                if len(moves) > _MAX_MOVES:
-                    raise
-                source = start(None if count is None else count - seq)
-                continue
-            changed = []
-            for page, data in updates:
-                if page < layout.pages:
-                    off = 4 * page * layout.words_per_page
-                    buf[off : off + len(data)] = data
-                    changed.append(page)
-            pixels = _word_pixels(bytes(buf[: 4 * layout.words]))[:npix]
-            yield Frame(seq, layout.width, layout.height, pixels, tuple(changed))
-            seq += 1
-            if min_gap:
-                wait = last + min_gap - time.monotonic()
-                if wait > 0:
-                    time.sleep(wait)
-                last = time.monotonic()
-    finally:
-        source.close()
+    for updates in source:
+        changed = []
+        for page, data in updates:
+            if page < layout.pages:
+                off = 4 * page * layout.words_per_page
+                buf[off : off + len(data)] = data
+                changed.append(page)
+        pixels = _word_pixels(bytes(buf[: 4 * layout.words]))[:npix]
+        yield Frame(seq, layout.width, layout.height, pixels, tuple(changed))
+        seq += 1
+        if min_gap:
+            wait = last + min_gap - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            last = time.monotonic()
 
 
 #: Frames requested ahead by default through a relay that pipelines

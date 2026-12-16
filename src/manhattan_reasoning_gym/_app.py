@@ -552,12 +552,10 @@ class App:
         Your own connection keeps working while the link is open: the
         server relays it alongside the share page, with priority, so
         ``read``/``write``/``frames()``/``show()`` go on at full speed.
-        Making or ending a link moves that connection (the server closes it
-        with 4412); an idle connection reconnects by itself, ``frames()``
-        and ``show()`` start again with a full frame, and a single call
-        caught waiting for its reply at that moment raises
-        ``mrg.cloud.StreamMoved`` (it may or may not have run; the next
-        call reconnects).
+        Making or ending a link moves that connection (the server answers
+        what it already sent to the board, then closes it with 4412); the
+        SDK reconnects and re-sends anything still unanswered, which never
+        ran, so calls in flight just take a little longer.
 
         Raises ``ShareError`` (``.code``: ``no_channels``,
         ``session_not_found``, ``board_unavailable``, ...) or

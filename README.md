@@ -331,11 +331,10 @@ app.share_link()            # the session's link, or None
 - Your own connection keeps working while the link is open: the service
   relays your script's `read`/`write`/`frames()` next to the share page, at
   full speed and ahead of it. Making or ending a link moves that connection
-  (the server closes it with 4412). An idle connection reconnects by itself,
-  and `frames()`/`show()` start again with a whole frame. A single call that
-  was waiting for its reply at that moment raises `mrg.cloud.StreamMoved`
-  (a `ConnectionError`; it may or may not have run, as with any dropped
-  call), and the next call reconnects.
+  (the server answers what it already passed to the board, then closes it
+  with 4412). The SDK reconnects and re-sends whatever was still unanswered,
+  which never ran, so your calls, `frames()` and the live view just carry
+  on.
 - The link shares the design's live view and keyboard, which the server
   finds on the board (an `mrw_vga_adapter` at byte 0x300, as for the live
   view); `link.channels` lists what it shares. A design without one gets
