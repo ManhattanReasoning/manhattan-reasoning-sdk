@@ -5,11 +5,12 @@ A channel is one way of talking to the design, of a known type
 (``framebuffer``, ``keys``; more types later). The server finds the
 design's channels itself, serves them to every viewer, and nothing runs on
 your machine once the link exists. This module doesn't assume any channel
-type: ``ShareLink.channels`` is what the server reports. A link belongs to one
-session and ends with it. While it is open, the server keeps the session's
-board stream for the share page: your own ``/stream`` (``App.frames()``,
-``App.show()``, WebSocket ``read``/``write``) is refused, and HTTP
-``read``/``write`` (``/run``) keep working.
+type: ``ShareLink.channels`` is what the server reports.
+
+A link belongs to one session and ends with it. Your own connection to the
+board keeps working while a link is open: the server relays it next to the
+share page, with priority. Making or ending a link moves it (close code
+4412), and the transport reconnects; see ``_transport.StreamMoved``.
 
 Owner endpoints, all under ``/sessions/{session_id}/share``: ``POST``
 creates (or returns the existing link), ``GET`` reads, ``PATCH`` changes
@@ -29,12 +30,6 @@ from . import _client
 MODES = ("watch", "play")
 
 _HINTS = {
-    "stream_busy": (
-        "Your own live view (or another connection reading frames) is "
-        "open on this session, and the share page needs the board's stream. "
-        "Close the local viewer (Ctrl-C on 'mrg run --view', or "
-        "viewer.close()) and any script reading frames, then share again."
-    ),
     "no_channels": (
         "This design has nothing to share: no live view adapter found "
         "(an mrw_vga_adapter at byte 0x300; see examples/vga_pong)."
@@ -52,7 +47,7 @@ _HINTS = {
 
 class ShareError(RuntimeError):
     """The server refused a share-link call. ``code`` is its error code
-    (``stream_busy``, ``no_channels``, ``session_not_found``,
+    (``no_channels``, ``session_not_found``,
     ``share_not_found``, ``board_unavailable``, ...), ``status`` the HTTP
     status."""
 
@@ -109,12 +104,10 @@ class ShareLink:
     max_viewers: int | None = None
     _api_key: str = field(default="", repr=False, compare=False)
     _api_url: str = field(default="", repr=False, compare=False)
-    _on_revoke: object = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_json(
         cls, data: dict, session_id: str, api_key: str, api_url: str,
-        on_revoke=None,
     ) -> ShareLink:
         return cls(
             url=data["url"],
@@ -129,12 +122,11 @@ class ShareLink:
             max_viewers=data.get("max_viewers"),
             _api_key=api_key,
             _api_url=api_url,
-            _on_revoke=on_revoke,
         )
 
     def _update(self, data: dict) -> None:
         fresh = ShareLink.from_json(
-            data, self.session_id, self._api_key, self._api_url, self._on_revoke
+            data, self.session_id, self._api_key, self._api_url
         )
         for name in ("url", "mode", "channels", "token", "created_at", "ends_at",
                      "viewers", "max_viewers"):
@@ -163,10 +155,7 @@ class ShareLink:
     def revoke(self) -> bool:
         """End the link: everyone watching is disconnected and the URL stops
         working. The session goes on. False if it was already gone."""
-        gone = revoke(self.session_id, self._api_key, self._api_url)
-        if callable(self._on_revoke):
-            self._on_revoke()
-        return gone
+        return revoke(self.session_id, self._api_key, self._api_url)
 
 
 def _check_mode(mode: str) -> str:

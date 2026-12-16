@@ -299,7 +299,7 @@ their browser, with no account and nothing running on your laptop. The service
 reads the frames from your board itself and sends them to every viewer.
 
 ```bash
-mrg run examples/doom/client_sdk.py --view --share   # run, then share instead of a local view
+mrg run examples/doom/client_sdk.py --view --share   # share instead of a local view
 mrg share                  # make a link for the session you hold (or show its link)
 mrg share --play           # viewers' keys reach the design too; all of them share one keyboard
 mrg share --watch          # back to watching only
@@ -324,13 +324,18 @@ app.share_link()            # the session's link, or None
   that limit.
 - Anyone with the link can watch, so only send it to people you want
   watching.
-- The page needs the board's stream, so your own live view must be closed
-  first (otherwise `stream_busy`). `mrg run --view --share` makes the link
-  after your entrypoint returns, so the script still has the board to itself,
-  and opens it in your browser (`$MRG_NO_BROWSER=1`: print only). While the
-  link is open, `app.share()` moves the App's `read`/`write` to HTTP (slower,
-  but they keep working); `frames()` and `show()` work again after
-  `revoke()`.
+- `mrg run --view --share` makes the link as soon as the board is up, before
+  your entrypoint runs, and opens it in your browser (`$MRG_NO_BROWSER=1`:
+  print only). It opens no local view. The board stays yours after the
+  script ends, as with `--view`.
+- Your own connection keeps working while the link is open: the service
+  relays your script's `read`/`write`/`frames()` next to the share page, at
+  full speed and ahead of it. Making or ending a link moves that connection
+  (the server closes it with 4412). An idle connection reconnects by itself,
+  and `frames()`/`show()` start again with a whole frame. A single call that
+  was waiting for its reply at that moment raises `mrg.cloud.StreamMoved`
+  (a `ConnectionError`; it may or may not have run, as with any dropped
+  call), and the next call reconnects.
 - The link shares the design's live view and keyboard, which the server
   finds on the board (an `mrw_vga_adapter` at byte 0x300, as for the live
   view); `link.channels` lists what it shares. A design without one gets
@@ -673,8 +678,8 @@ mrg run   <file.py> --flash-image FILE      # write FILE (<= 15 MiB) to the boar
 mrg run   <file.py> --view [--view-mode dirty|full]
                                             # live framebuffer view in your browser
 mrg run   <file.py> --view --share [--share-mode watch|play]
-                                            # a public share link instead, made when
-                                            # the entrypoint returns
+                                            # a public share link instead, made as
+                                            # soon as the board is up
 mrg share [--play | --watch | --revoke] [--session ID] [--json]
                                             # public link to your session's live view and keys
 mrg peripherals [--json]                    # peripherals you can ask for, with pins

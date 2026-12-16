@@ -14,7 +14,7 @@ import pytest
 
 import manhattan_reasoning_gym as mrg
 from manhattan_reasoning_gym import _app as _app_mod
-from manhattan_reasoning_gym import _cli, _share, _transport
+from manhattan_reasoning_gym import _cli, _share
 
 SESSION = "a" * 32
 URL_BASE = "https://app.example.test/#/play/"
@@ -23,8 +23,7 @@ URL_BASE = "https://app.example.test/#/play/"
 class MockServer:
     """The share-link owner endpoints, in memory.
 
-    ``sessions`` are the live sessions the key holds; ``stream_open`` makes
-    POST answer 409 stream_busy (``busy_for`` POSTs, then it frees up);
+    ``sessions`` are the live sessions the key holds;
     ``framebuffer=False`` makes it answer 422 no_channels; ``supported=False`` makes the
     routes not exist (a server from before share links).
     """
@@ -32,7 +31,6 @@ class MockServer:
     def __init__(self):
         self.sessions = {SESSION}
         self.link: dict | None = None
-        self.busy_for = 0
         self.framebuffer = True
         self.supported = True
         self.unavailable = False
@@ -101,10 +99,6 @@ class MockServer:
     def do_POST(self, send, body):
         if self.link is not None:
             return send(200, self.link)
-        if self.busy_for:
-            self.busy_for -= 1
-            return send(409, {"detail": {"error": "stream_busy",
-                                         "message": "Close your stream."}})
         if not self.framebuffer:
             return send(422, {"detail": {"error": "no_channels",
                                          "message": "Nothing to share."}})
@@ -226,8 +220,6 @@ def test_bad_mode_is_refused_before_any_request(server, make_app):
 @pytest.mark.parametrize(
     "setup, code, words",
     [
-        (lambda s: setattr(s, "busy_for", 99),
-         "stream_busy", "Close the local viewer"),
         (lambda s: setattr(s, "framebuffer", False),
          "no_channels", "nothing to share: no live view adapter found"),
         (lambda s: s.sessions.clear(), "session_not_found", "mrg status"),
@@ -252,51 +244,6 @@ def test_a_server_without_share_links_says_so(server, make_app):
         app.share()
     with pytest.raises(mrg.cloud.ShareUnsupported):
         app.share_link()
-
-
-def test_share_closes_the_apps_own_socket_and_moves_read_write_to_http(
-    server, make_app, monkeypatch
-):
-    app = make_app(server)
-    closed = []
-
-    class Sock:
-        def close(self):
-            closed.append(True)
-
-    app._connection = Sock()
-    server.busy_for = 1  # the server still sees the socket for a moment
-    monkeypatch.setattr(_app_mod.time, "sleep", lambda s: None)
-    link = app.share()
-    assert closed == [True] and app._connection is None
-    assert len(posts(server)) == 2
-    assert app.transport == _transport.HTTP
-    link.revoke()
-    assert app.transport == _transport.WEBSOCKET
-
-
-def test_share_with_the_apps_own_viewer_open_is_refused(server, make_app):
-    app = make_app(server)
-
-    class Viewer:
-        running = True
-
-    app._viewers.append(Viewer())
-    with pytest.raises(mrg.cloud.ShareError, match="live view") as exc:
-        app.share()
-    assert exc.value.code == "stream_busy"
-    assert server.calls == []
-
-
-def test_owner_stream_refused_while_shared_explains_it():
-    from websockets.exceptions import ConnectionClosedError
-    from websockets.frames import Close
-
-    exc = ConnectionClosedError(Close(4503, "shared: watch on the share page"), None)
-    err = _transport._closed_error(exc, SESSION, "a read")
-    assert "share link" in str(err) and "mrg share --revoke" in str(err)
-    busy = ConnectionClosedError(Close(4503, "board busy"), None)
-    assert "busy" in str(_transport._closed_error(busy, SESSION, "a read"))
 
 
 # -- mrg share ----------------------------------------------------------------
@@ -360,7 +307,6 @@ def test_mrg_share_json(server, one_session, capsys):
 @pytest.mark.parametrize(
     "setup, words",
     [
-        (lambda s: setattr(s, "busy_for", 99), "Close the local viewer"),
         (lambda s: setattr(s, "framebuffer", False), "nothing to share"),
         (lambda s: setattr(s, "supported", False), "doesn't support share links yet"),
     ],
@@ -408,8 +354,8 @@ def test_run_share_flags_parse(monkeypatch):
     assert seen["share"] is False and seen["share_mode"] is None
 
 
-def test_run_view_share_shares_after_the_entrypoint(server, make_app, monkeypatch,
-                                                    capsys):
+def test_run_view_share_shares_before_the_entrypoint(server, make_app, monkeypatch,
+                                                     capsys):
     during = {}
     opened = []
     monkeypatch.setattr(_cli, "_can_open_browser", lambda: True)
@@ -420,7 +366,7 @@ def test_run_view_share_shares_after_the_entrypoint(server, make_app, monkeypatc
                    entry=lambda: during.update(link=server.link))
     _cli.cmd_run(_run_args(server, share_mode="play"))
     out = capsys.readouterr().out
-    assert during["link"] is None            # the script had the stream to itself
+    assert during["link"] is not None        # shared as soon as the board was up
     assert server.link["mode"] == "play"
     assert URL_BASE in out
     assert "until you run 'mrg reset' or the session reaches its time limit" in out
@@ -447,24 +393,27 @@ def test_run_share_without_view_is_refused(server, make_app, monkeypatch):
 
 def test_run_share_failure_keeps_the_board_and_says_so(server, make_app, monkeypatch):
     server.framebuffer = False
-    released = []
+    released, ran = [], []
     monkeypatch.setattr(_app_mod._client, "release_session",
                         lambda *a: released.append(a) or "job")
-    _run_app(server, make_app, monkeypatch)
+    _run_app(server, make_app, monkeypatch, entry=lambda: ran.append(1))
     with pytest.raises(SystemExit) as exc:
         _cli.cmd_run(_run_args(server))
     assert "nothing to share" in str(exc.value) and "mrg reset" in str(exc.value)
-    assert released == []
+    assert released == [] and ran == []
 
 
-def test_run_share_not_made_when_the_entrypoint_fails(server, make_app, monkeypatch):
+def test_run_share_link_stays_when_the_entrypoint_never_returns_cleanly(
+    server, make_app, monkeypatch, capsys
+):
     def boom():
         raise RuntimeError("script failed")
 
     _run_app(server, make_app, monkeypatch, entry=boom)
     with pytest.raises(RuntimeError, match="script failed"):
         _cli.cmd_run(_run_args(server))
-    assert server.calls == []
+    # The link was made before the script ran, and printed.
+    assert server.link is not None and URL_BASE in capsys.readouterr().out
 
 
 def test_share_module_names_are_exported():

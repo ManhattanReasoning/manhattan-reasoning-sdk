@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import struct
 import threading
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -394,6 +395,72 @@ def test_release_stops_the_viewer_first(board, make_app):
     assert v.wait_for_frame(timeout=5) is not None
     app.release()
     assert not v.running and app._viewers == []
+
+
+# -- the connection moves (a share link made or ended: close 4412) ----------
+
+
+def test_frames_go_on_after_the_connection_moves(board, make_app):
+    b = board()
+    paint(b)
+    app = make_app(b)
+    frames = app.frames(depth=2)
+    first = next(frames)
+    assert len(first.changed) == b.pages
+    next(frames)
+    b.move()
+    after = [next(frames) for _ in range(4)]
+    assert len(b.sockets) == 2                 # reconnected once
+    # The new socket starts with a whole frame, so nothing is missed.
+    assert any(len(f.changed) == b.pages for f in after)
+    assert after[-1].pixels == b.pixels()
+    seqs = [first.seq] + [f.seq for f in after]
+    assert seqs == sorted(seqs)
+    frames.close()
+
+
+def test_frames_count_is_kept_across_a_move(board, make_app):
+    b = board()
+    app = make_app(b)
+    got = []
+    for f in app.frames(count=6, depth=2):
+        got.append(f)
+        if len(got) == 2:
+            b.move()
+    assert [f.seq for f in got] == list(range(6))
+
+
+def test_frames_give_up_when_the_connection_keeps_moving(board, make_app):
+    b = board()
+    app = make_app(b)
+    frames = app.frames(depth=2)
+    next(frames)
+    with pytest.raises(mrg.cloud.StreamMoved):
+        for _ in range(_vga._MAX_MOVES + 1):
+            b.move()
+            next(frames)
+            next(frames)
+    frames.close()
+
+
+def test_viewer_keeps_running_when_the_connection_moves(board, make_app):
+    b = board()
+    paint(b)
+    app = make_app(b)
+    v = app.show(depth=2)
+    assert v.wait_for_frame(timeout=5) is not None
+    b.move()
+    paint(b, seed=9)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and len(b.sockets) < 2:
+        time.sleep(0.02)
+    n = v.frames_received
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and v.frames_received < n + 3:
+        time.sleep(0.02)
+    assert v.running and v.error is None
+    assert v.frames_received >= n + 3
+    v.close()
 
 
 # -- mrg run --view -----------------------------------------------------------------

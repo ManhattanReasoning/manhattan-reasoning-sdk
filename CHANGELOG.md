@@ -11,18 +11,18 @@
   link. A link ends with its session (`mrg reset` or the session's time
   limit, `link.ends_at`). `app.share_link()` returns the session's link, or
   None. `link.channels` lists what the link shares (the server's channel
-  descriptions; unknown types are kept as given). `mrg run ... --view --share [--share-mode play]` makes the link when
-  the entrypoint returns instead of opening a local view, prints it and
-  opens it (`$MRG_NO_BROWSER` prints only). Clear errors when your own
-  live view holds the board's stream (`stream_busy`), when the design has
-  nothing to share (`no_channels`), and from a server without share links
+  descriptions; unknown types are kept as given).
+  `mrg run ... --view --share [--share-mode play]` makes the link as soon
+  as the board is up, instead of opening a local view, prints it and opens
+  it (`$MRG_NO_BROWSER` prints only). Clear errors when the design has
+  nothing to share (`no_channels`) and from a server without share links
   (`ShareUnsupported`).
-
-### Changed
-- While a session is shared, the server keeps the board's stream for the
-  share page: `app.share()` closes the App's WebSocket and its
-  `read`/`write` go over HTTP until the link is revoked. A WebSocket refused
-  for that reason says so.
+- The WebSocket transport handles a moved connection (close code 4412,
+  sent when a share link is made or ends; your connection is then relayed
+  next to the share page, or goes straight to the board again). An idle
+  socket reconnects by itself; `frames()` and the live view start again
+  with a whole frame; a call caught waiting for its reply raises
+  `StreamMoved` (a `ConnectionError`) and the next call reconnects.
 
 ## 0.8.0 (2026-12-13)
 

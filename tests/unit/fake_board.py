@@ -42,6 +42,7 @@ class FakeBoard:
         self.requests: list[bytes] = []
         self.max_in_flight = 0
         self.lock = threading.Lock()
+        self.sockets: list = []                     # every connection, in order
         # A relay that pipelines says how deep in its handshake (the server's
         # X-MRG-Stream-Pipeline); None: an older relay that says nothing.
         self.relay_pipeline = relay_pipeline
@@ -157,7 +158,15 @@ class FakeBoard:
 
     # -- the relay ----------------------------------------------------------------
 
+    def move(self, reason="moved: reconnect") -> None:
+        """Close every open connection with 4412, as the server does when a
+        share link is made or ends (the connection moves to or from the
+        share broadcaster)."""
+        for ws in list(self.sockets):
+            ws.close(4412, reason)
+
     def _handle(self, ws) -> None:
+        self.sockets.append(ws)
         pending: list[bytes] = []
         while True:
             try:
