@@ -49,6 +49,9 @@ _CLOSE_SESSION_ENDED = 4410
 # The board stayed busy with another operation past the server's wait; the
 # call did not run. Trying again is fine.
 _CLOSE_BOARD_BUSY = 4503
+# The same code, with a reason starting with this, while the session has a
+# share link: the share page holds the board's stream (see _share).
+_SHARED_REASON = "shared"
 
 #: Largest write burst sent as one transaction. A bigger ``write`` is split
 #: into consecutive bursts of at most this many words (a 4096-word burst makes
@@ -525,6 +528,16 @@ def _closed_error(
         return ConnectionError(
             f"Your session has ended ({rcvd.reason}). "
             "Submit your design again to get a board."
+        )
+    if rcvd is not None and rcvd.code == _CLOSE_BOARD_BUSY and (
+        rcvd.reason.startswith(_SHARED_REASON)
+    ):
+        return ConnectionError(
+            "This session has a share link open, and the share page holds "
+            "the board's stream, so this connection can't use it "
+            f"(server: {rcvd.reason}). read/write work over HTTP "
+            '(App(..., transport="http") or MRG_TRANSPORT=http); '
+            "'mrg share --revoke' ends the link."
         )
     if rcvd is not None and rcvd.code == _CLOSE_BOARD_BUSY:
         return ConnectionError(

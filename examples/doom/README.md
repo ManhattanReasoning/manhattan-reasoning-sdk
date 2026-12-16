@@ -66,6 +66,20 @@ when the session ends. Writing the image adds about two minutes to the start.
 `--view` the page stays open afterwards: click the picture and play (arrows or
 WASD to move, F or X to fire, E or Space to open doors, Esc for the menu).
 
+To let friends watch, or play, without installing anything, share the game
+instead of opening the local view (needs SDK 0.9.0 or later):
+
+```bash
+mrg run examples/doom/client_sdk.py --view --share                    # anyone with the link can watch
+mrg run examples/doom/client_sdk.py --view --share --share-mode play  # ... and play
+```
+
+The link is printed and opened in your browser once the script has started
+the game. Anyone who has it can watch, and it lasts until `mrg reset` or the
+session's time limit. `mrg share --play`, `--watch` and `--revoke` change it
+later. See
+[Share your game](https://docs.manhattanreasoning.com/guides/share/).
+
 Run `mrg reset` when you're done, with or without `--view`. With `--view` the
 board stays reserved after you stop playing (Ctrl-C) until you reset it; the
 script reminds you. Without `--view` the script releases the board itself
