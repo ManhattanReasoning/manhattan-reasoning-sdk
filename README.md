@@ -294,8 +294,8 @@ a FIFO pop port: with the bulk-read ops that is one request of any length.
 ### Share your game: `mrg share` / `mrg run --view --share`
 
 The live view above only works on your own machine. A share link is a public
-page: anyone who has the URL can watch your design's framebuffer in their
-browser, with no account and nothing running on your laptop. The service
+page: anyone who has the URL can use your design's live view and keyboard in
+their browser, with no account and nothing running on your laptop. The service
 reads the frames from your board itself and sends them to every viewer.
 
 ```bash
@@ -331,8 +331,10 @@ app.share_link()            # the session's link, or None
   link is open, `app.share()` moves the App's `read`/`write` to HTTP (slower,
   but they keep working); `frames()` and `show()` work again after
   `revoke()`.
-- The design needs the same framebuffer as the live view (an
-  `mrw_vga_adapter` at byte 0x300), or the server answers `no_framebuffer`.
+- The link shares the design's live view and keyboard, which the server
+  finds on the board (an `mrw_vga_adapter` at byte 0x300, as for the live
+  view); `link.channels` lists what it shares. A design without one gets
+  `no_channels` ("this design has nothing to share").
 
 ### Board peripherals
 
@@ -674,7 +676,7 @@ mrg run   <file.py> --view --share [--share-mode watch|play]
                                             # a public share link instead, made when
                                             # the entrypoint returns
 mrg share [--play | --watch | --revoke] [--session ID] [--json]
-                                            # public link to your session's framebuffer
+                                            # public link to your session's live view and keys
 mrg peripherals [--json]                    # peripherals you can ask for, with pins
 mrg status [SESSION | --session ID] [--json]
 mrg jobs [--status queued|running|complete|failed|cancelled]

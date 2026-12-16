@@ -25,7 +25,7 @@ class MockServer:
 
     ``sessions`` are the live sessions the key holds; ``stream_open`` makes
     POST answer 409 stream_busy (``busy_for`` POSTs, then it frees up);
-    ``framebuffer=False`` makes it answer 422; ``supported=False`` makes the
+    ``framebuffer=False`` makes it answer 422 no_channels; ``supported=False`` makes the
     routes not exist (a server from before share links).
     """
 
@@ -106,14 +106,21 @@ class MockServer:
             return send(409, {"detail": {"error": "stream_busy",
                                          "message": "Close your stream."}})
         if not self.framebuffer:
-            return send(422, {"detail": {"error": "no_framebuffer",
-                                         "message": "No adapter at 0x300."}})
+            return send(422, {"detail": {"error": "no_channels",
+                                         "message": "Nothing to share."}})
         if self.unavailable:
             return send(503, {"detail": {"error": "board_unavailable",
                                          "message": "Board unavailable."}})
         self.link = {
             "url": URL_BASE + "t" * 22, "token": "t" * 22,
             "mode": (body or {}).get("mode", "watch"),
+            "channels": [
+                {"id": 0, "type": "framebuffer", "sharing": "broadcast",
+                 "width": 160, "height": 120, "format": "rgb332",
+                 "page_bytes": 1024, "pages": 19},
+                {"id": 1, "type": "keys", "sharing": "broadcast"},
+                {"id": 2, "type": "hologram", "sharing": "turns"},
+            ],
             "created_at": "2026-12-16T18:00:00Z",
             "ends_at": "2026-12-16T20:00:00Z",
             "viewers": 0, "max_viewers": 50,
@@ -173,6 +180,9 @@ def test_share_makes_a_watch_link(server, make_app):
     assert link.mode == "watch"
     assert link.ends_at is not None and link.ends_at.year == 2026
     assert link.max_viewers == 50
+    assert [c["type"] for c in link.channels] == ["framebuffer", "keys", "hologram"]
+    assert link.channel("framebuffer")["width"] == 160
+    assert link.channel("text") is None
     assert posts(server) == [("POST", f"/sessions/{SESSION}/share", {"mode": "watch"})]
 
 
@@ -219,7 +229,7 @@ def test_bad_mode_is_refused_before_any_request(server, make_app):
         (lambda s: setattr(s, "busy_for", 99),
          "stream_busy", "Close the local viewer"),
         (lambda s: setattr(s, "framebuffer", False),
-         "no_framebuffer", "mrw_vga_adapter"),
+         "no_channels", "nothing to share: no live view adapter found"),
         (lambda s: s.sessions.clear(), "session_not_found", "mrg status"),
         (lambda s: setattr(s, "unavailable", True),
          "board_unavailable", "Try again"),
@@ -325,6 +335,8 @@ def test_mrg_share_creates_switches_and_revokes(server, one_session, capsys):
     out = capsys.readouterr().out
     assert "share link created (watch: anyone with the link can watch)" in out
     assert URL_BASE in out and "mrg reset" in out and "0 of 50" in out
+    # unknown channel types are named, not dropped or crashed on
+    assert "live view 160x120, keyboard, hologram" in out
 
     _cli.cmd_share(_share_args(server, mode="play"))
     out = capsys.readouterr().out
@@ -349,7 +361,7 @@ def test_mrg_share_json(server, one_session, capsys):
     "setup, words",
     [
         (lambda s: setattr(s, "busy_for", 99), "Close the local viewer"),
-        (lambda s: setattr(s, "framebuffer", False), "no framebuffer"),
+        (lambda s: setattr(s, "framebuffer", False), "nothing to share"),
         (lambda s: setattr(s, "supported", False), "doesn't support share links yet"),
     ],
 )
@@ -441,7 +453,7 @@ def test_run_share_failure_keeps_the_board_and_says_so(server, make_app, monkeyp
     _run_app(server, make_app, monkeypatch)
     with pytest.raises(SystemExit) as exc:
         _cli.cmd_run(_run_args(server))
-    assert "no framebuffer" in str(exc.value) and "mrg reset" in str(exc.value)
+    assert "nothing to share" in str(exc.value) and "mrg reset" in str(exc.value)
     assert released == []
 
 

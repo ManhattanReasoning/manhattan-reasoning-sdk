@@ -536,16 +536,19 @@ class App:
         )
 
     def share(self, mode: str | None = None) -> _share.ShareLink:
-        """Make a public link to this session's framebuffer; returns a
-        ``ShareLink`` (``.url``, ``.mode``, ``.ends_at``, ``.set_mode()``,
-        ``.revoke()``).
+        """Make a public link to this session's live view and keyboard.
 
-        Anyone with ``link.url`` can open it in a browser, with no account,
-        and watch the design's framebuffer (an ``mrw_vga_adapter`` at byte
-        0x300, as for ``show()``). ``mode="play"`` also sends their keys to
-        the design's virtual keyboard; ``"watch"`` (the default for a new
-        link) doesn't. A session has at most one link: if it already has
-        one, that link is returned, switched to ``mode`` when you give one.
+        Returns a ``ShareLink`` (``.url``, ``.mode``, ``.channels``,
+        ``.ends_at``, ``.set_mode()``, ``.revoke()``).
+
+        Anyone with ``link.url`` can open it in a browser, with no account.
+        The link shares the design's channels, which the server finds on
+        the board: today its live view and keyboard (an ``mrw_vga_adapter``
+        at byte 0x300, as for ``show()``); ``link.channels`` lists them.
+        ``mode="play"`` also sends viewers' input (keys) to the design;
+        ``"watch"`` (the default for a new link) doesn't. A session has at
+        most one link: if it already has one, that link is returned,
+        switched to ``mode`` when you give one.
         The link lasts until the session ends (``mrg reset``, ``release()``,
         or the session's time limit, ``link.ends_at``) or until revoked.
 
@@ -557,7 +560,7 @@ class App:
         work until the link is revoked.
 
         Raises ``ShareError`` (``.code``: ``stream_busy``,
-        ``no_framebuffer``, ``session_not_found``, ...) or
+        ``no_channels``, ``session_not_found``, ...) or
         ``ShareUnsupported`` for a server without share links.
         """
         if mode is not None:
