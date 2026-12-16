@@ -19,6 +19,7 @@ from ._flash_image import (
     FlashImageError,
     FlashImageUnsupported,
 )
+from ._share import ShareError, ShareLink, ShareUnsupported
 from ._transport import CallAborted
 from ._vga import Frame, VgaLayout, key_code
 from ._viewer import Viewer
@@ -34,6 +35,9 @@ __all__ = [
     "MAX_FLASH_IMAGE_BYTES",
     "ReclockError",
     "RegisterMap",
+    "ShareError",
+    "ShareLink",
+    "ShareUnsupported",
     "VgaLayout",
     "Viewer",
     "get_session",

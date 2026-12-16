@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### Added
+- Share links. `mrg share` (or `app.share()`) makes a public link to your
+  session's live view and keyboard: anyone with the URL watches in a browser, with
+  no account and nothing running on your machine. `--play`
+  (`app.share("play")`) lets viewers' keys reach the design's virtual
+  keyboard, `--watch` switches back, `--revoke` (`link.revoke()`) ends the
+  link. A link ends with its session (`mrg reset` or the session's time
+  limit, `link.ends_at`). `app.share_link()` returns the session's link, or
+  None. `link.channels` lists what the link shares (the server's channel
+  descriptions; unknown types are kept as given).
+  `mrg run ... --view --share [--share-mode play]` makes the link as soon
+  as the board is up, instead of opening a local view, prints it and opens
+  it (`$MRG_NO_BROWSER` prints only). Clear errors when the design has
+  nothing to share (`no_channels`) and from a server without share links
+  (`ShareUnsupported`).
+- The WebSocket transport handles a moved connection (close code 4412,
+  sent when a share link is made or ends; your connection is then relayed
+  next to the share page, or goes straight to the board again). The server
+  answers every request it forwarded before closing, so the transport
+  reconnects and re-sends the unanswered ones, pipelined reads included:
+  `read`/`write`, `frames()` and the live view carry on. A board that stops
+  answering (4503) still fails the call ("may or may not have run").
+
 ## 0.8.0 (2026-12-13)
 
 ### Added

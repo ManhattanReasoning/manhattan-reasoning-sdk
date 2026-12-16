@@ -291,6 +291,55 @@ page every time. `app.read_fifo(addr, n)` reads one register `n` times, for
 a FIFO pop port: with the bulk-read ops that is one request of any length.
 `app.firmware_info().link_mbps` reports the board's Ethernet speed.
 
+### Share your game: `mrg share` / `mrg run --view --share`
+
+The live view above only works on your own machine. A share link is a public
+page: anyone who has the URL can use your design's live view and keyboard in
+their browser, with no account and nothing running on your laptop. The service
+reads the frames from your board itself and sends them to every viewer.
+
+```bash
+mrg run examples/doom/client_sdk.py --view --share   # share instead of a local view
+mrg share                  # make a link for the session you hold (or show its link)
+mrg share --play           # viewers' keys reach the design too; all of them share one keyboard
+mrg share --watch          # back to watching only
+mrg share --revoke         # end the link; the session goes on
+```
+
+In Python:
+
+```python
+link = app.share()          # or app.share("play")
+print(link.url, link.mode, link.ends_at)
+link.set_mode("play")
+link.revoke()
+app.share_link()            # the session's link, or None
+```
+
+- A new link lets people watch. With `play` (`--play`, `--share-mode play`)
+  their keys go to the design's virtual keyboard, as on the local view.
+- A link belongs to one session and ends with it: when you run `mrg reset`,
+  when the session reaches its time limit (`link.ends_at`, also printed), or
+  when you revoke it. Viewers keep an idle session alive, but never past
+  that limit.
+- Anyone with the link can watch, so only send it to people you want
+  watching.
+- `mrg run --view --share` makes the link as soon as the board is up, before
+  your entrypoint runs, and opens it in your browser (`$MRG_NO_BROWSER=1`:
+  print only). It opens no local view. The board stays yours after the
+  script ends, as with `--view`.
+- Your own connection keeps working while the link is open: the service
+  relays your script's `read`/`write`/`frames()` next to the share page, at
+  full speed and ahead of it. Making or ending a link moves that connection
+  (the server answers what it already passed to the board, then closes it
+  with 4412). The SDK reconnects and re-sends whatever was still unanswered,
+  which never ran, so your calls, `frames()` and the live view just carry
+  on.
+- The link shares the design's live view and keyboard, which the server
+  finds on the board (an `mrw_vga_adapter` at byte 0x300, as for the live
+  view); `link.channels` lists what it shares. A design without one gets
+  `no_channels` ("this design has nothing to share").
+
 ### Board peripherals
 
 Some boards have extra hardware wired to a header, such as an MPU-6050 IMU.
@@ -605,7 +654,7 @@ the variable.
 | `MRG_BUILD_TIMEOUT` | Seconds the gateware stage of a local build may take (`App(build_timeout=...)`, `--build-timeout`) | no limit |
 | `MRG_REBUILD` | `1` always builds locally, even when the last build in the build folder has the same inputs (`App(rebuild=...)`, `--rebuild`) | off: reuse it |
 | `MRG_BUILD_MAX_MEMORY_MB` | Place-and-route memory ceiling of a local build, in MB | 26624 (the cloud's), capped at Docker's memory |
-| `MRG_NO_BROWSER` | `1`: `app.show()` / `mrg run --view` print the viewer's link instead of opening a browser | open one |
+| `MRG_NO_BROWSER` | `1`: `app.show()`, `mrg run --view` and `mrg run --view --share` print the link instead of opening a browser | open one |
 | `MRG_WORKSPACE` | Folder a sandboxed agent shares with the trusted broker (`mrg.Sandbox`, `promote(workspace=...)`) | `/work` |
 
 ## CLI reference
@@ -627,6 +676,11 @@ mrg run   <file.py> --peripheral NAME       # a board with this peripheral (repe
 mrg run   <file.py> --flash-image FILE      # write FILE (<= 15 MiB) to the board's flash at 0x100000
 mrg run   <file.py> --view [--view-mode dirty|full]
                                             # live framebuffer view in your browser
+mrg run   <file.py> --view --share [--share-mode watch|play]
+                                            # a public share link instead, made as
+                                            # soon as the board is up
+mrg share [--play | --watch | --revoke] [--session ID] [--json]
+                                            # public link to your session's live view and keys
 mrg peripherals [--json]                    # peripherals you can ask for, with pins
 mrg status [SESSION | --session ID] [--json]
 mrg jobs [--status queued|running|complete|failed|cancelled]
