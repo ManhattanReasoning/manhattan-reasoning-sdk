@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-SUFFIXES = {".py", ".v", ".vh", ".mem", ".hex"}
+SUFFIXES = {".py", ".v", ".vh", ".sv", ".svh", ".mem", ".hex"}
 MAX_BYTES = 16 * 1024 * 1024
 MAX_FILES = 128
 # Strip comments while preserving strings (including comment-like text in paths).
@@ -58,8 +58,8 @@ class Project:
 def discover(design, sources=None, include_dir=None):
     entry = Path(design).absolute()
     entry = entry.parent.resolve() / entry.name
-    if entry.suffix not in {".py", ".v"}:
-        raise ValueError("The main design must be a .py or .v file")
+    if entry.suffix not in {".py", ".v", ".sv"}:
+        raise ValueError("The main design must be a .py, .v or .sv file")
     root = entry.parent.resolve()
     if include_dir is not None:
         root = Path(include_dir)
@@ -201,7 +201,7 @@ def discover(design, sources=None, include_dir=None):
                         for alias in node.names:
                             if alias.name != "*":
                                 python_module(parts + [alias.name])
-            elif path.suffix in {".v", ".vh"}:
+            elif path.suffix in {".v", ".vh", ".sv", ".svh"}:
                 text = verilog_text(files[path].decode("utf-8"))
                 if re.search(r'`include\s+(?![\s"])[^\s]+', text):
                     raise ValueError(
@@ -230,7 +230,7 @@ def discover(design, sources=None, include_dir=None):
                 if modules is None:
                     modules = {}
                     for candidate in walk():
-                        if candidate.suffix == ".v":
+                        if candidate.suffix in {".v", ".sv"}:
                             contents = verilog_text(read(candidate).decode("utf-8"))
                             contents = re.sub(r'"(?:\\.|[^"\\])*"', '""', contents)
                             for module in re.findall(
@@ -248,7 +248,7 @@ def discover(design, sources=None, include_dir=None):
 
     # A .v brought in textually must not also be a compilation unit.
     for path, content in files.items():
-        if path.suffix in {".v", ".vh"}:
+        if path.suffix in {".v", ".vh", ".sv", ".svh"}:
             for target in re.findall(
                 r'`include\s+"([^"\n]+)"', verilog_text(content.decode("utf-8"))
             ):
@@ -268,7 +268,7 @@ def discover(design, sources=None, include_dir=None):
     units = sorted(
         name_for(path)
         for path in files
-        if path.suffix == ".v" and path != entry and path not in included
+        if path.suffix in {".v", ".sv"} and path != entry and path not in included
     )
     return Project(
         name_for(entry), {name_for(p): data for p, data in files.items()}, units
