@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.1 (2026-12-21)
+
+### Added
+- SystemVerilog designs. `App(design="top.sv")` and multi-file bundles with
+  `.sv`/`.svh` sources build locally and in the cloud: the build reads them
+  with yosys-slang. Pass `top=` when the bundle also holds testbenches.
+  SV packages in other files are not discovered automatically (list them in
+  `sources=`), `` `define `` macros don't carry across files, and an SV
+  design can't yet set parameters on ECP5 primitives it instantiates.
+
+### Changed
+- The pinned build image is now mrg-sandbox `d412e969a43e`, the one the
+  cloud build runs.
+
 ## 0.8.0 (2026-12-13)
 
 ### Added

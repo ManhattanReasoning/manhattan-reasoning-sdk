@@ -30,11 +30,11 @@ For local synth/PnR and sandboxing, pull the pinned toolchain image once (the
 SDK runs it for you — you never install yosys/nextpnr/LiteX):
 
 ```bash
-docker pull ghcr.io/manhattanreasoning/mrg-sandbox@sha256:f2d8ac33821e5949faa87c953d8ff9039c9e5fc752bca40b6c328c574fd83975
+docker pull ghcr.io/manhattanreasoning/mrg-sandbox@sha256:41ca742a2bf586ad49f4c65b6a095e9f99e7838dca998e599cae86d2fa281b68
 ```
 
 Each SDK release pins the image by digest: the same one the cloud build runs
-(mrg-sandbox commit `1b82941daa94`), so a local build can't drift from the
+(mrg-sandbox commit `d412e969a43e`), so a local build can't drift from the
 cloud's toolchain when the image's `latest` tag moves. Since 0.8.0 that image
 builds the board platform the service runs: a control plane with no CPU,
 where the network stack and an Etherbone bridge are gateware. Your design,
