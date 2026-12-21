@@ -895,9 +895,9 @@ def test_docker_memory_is_read_from_docker_info(raw, expected):
 
 #: What the cloud build pins today (Manhattan-Reasoning-Cloud
 #: infra/fargate/Dockerfile SANDBOX_TAG / SANDBOX_DIGEST). Bump with it.
-CLOUD_SANDBOX_TAG = "1b82941daa94"
+CLOUD_SANDBOX_TAG = "d412e969a43e"
 CLOUD_SANDBOX_DIGEST = (
-    "sha256:f2d8ac33821e5949faa87c953d8ff9039c9e5fc752bca40b6c328c574fd83975"
+    "sha256:41ca742a2bf586ad49f4c65b6a095e9f99e7838dca998e599cae86d2fa281b68"
 )
 
 

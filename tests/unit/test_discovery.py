@@ -57,6 +57,23 @@ def test_verilog_transitive_parameterized_modules_headers_and_memory(tmp_path):
     assert project.verilog_sources == ["rtl/child.v", "rtl/grandchild.v"]
 
 
+def test_systemverilog_transitive_modules_and_headers(tmp_path):
+    main = put(
+        tmp_path, "top.sv", '`include "defs.svh"\nmodule top; child u(); endmodule'
+    )
+    put(
+        tmp_path,
+        "rtl/child.sv",
+        "module child(input logic clk, input logic [7:0] d [2], output logic q);\n"
+        "always_ff @(posedge clk) q <= d[0][0]; endmodule",
+    )
+    put(tmp_path, "inc/defs.svh", "localparam int W = 8;")
+    put(tmp_path, "unused.sv", "module unused; endmodule")
+    project = discover(main)
+    assert set(project.files) == {"top.sv", "rtl/child.sv", "inc/defs.svh"}
+    assert project.verilog_sources == ["rtl/child.sv"]
+
+
 def test_textually_included_v_is_not_compiled_twice(tmp_path):
     main = put(
         tmp_path, "top.v", '`include "child.v"\nmodule top; child u(); endmodule'
