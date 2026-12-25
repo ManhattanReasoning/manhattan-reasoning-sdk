@@ -567,6 +567,44 @@ def test_moved_during_a_pipelined_read_resends_in_order(server, transports):
     assert len(server.paths) == 3
 
 
+def test_a_second_move_while_re_sending_moves_again(server, transports, monkeypatch):
+    # Two handovers back to back: the new socket is moved again before all
+    # the unanswered requests are re-sent on it (on a slow machine the close
+    # lands between two sends). That is another move, not a lost connection.
+    real_connect = _transport._connect
+    opened = []
+
+    class MovedMidResend:
+        def __init__(self, conn):
+            self._conn, self._sends = conn, 0
+
+        def send(self, payload):
+            self._sends += 1
+            if self._sends == 2:
+                raise _transport.websockets.exceptions.ConnectionClosed(
+                    _transport.websockets.frames.Close(4412, "moved: reconnect"),
+                    None,
+                )
+            self._conn.send(payload)
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+    def connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return MovedMidResend(conn) if len(opened) == 2 else conn
+
+    monkeypatch.setattr(_transport, "_connect", connect)
+    t = transports(server)
+    server.close_with, server.close_times = (4412, "moved: reconnect"), 1
+    payloads = [_read(0x100 * i) for i in range(8)]
+    replies = list(t.iter_many(payloads, depth=4))
+    got = [_wire.WishboneResponse.from_bytes(r).data[0] for r in replies]
+    assert got == [0x100 * i for i in range(8)]
+    assert len(opened) == 3
+
+
 def test_a_call_and_a_pipelined_read_both_survive_a_move(server, transports):
     t = transports(server)
     pipe = t.iter_many((_read(0x1000 + 4 * i) for i in range(20)), depth=3)
