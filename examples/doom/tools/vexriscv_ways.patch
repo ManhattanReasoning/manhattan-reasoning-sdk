@@ -1,0 +1,40 @@
+diff --git a/src/main/scala/vexriscv/GenCoreDefault.scala b/src/main/scala/vexriscv/GenCoreDefault.scala
+index c5a013d..c0f97be 100644
+--- a/src/main/scala/vexriscv/GenCoreDefault.scala
++++ b/src/main/scala/vexriscv/GenCoreDefault.scala
+@@ -30,6 +30,8 @@ case class ArgConfig(
+   pmpAddressMatchingModes : String = "na4,napot,tor",
+   mulDiv : Boolean = true,
+   cfu : Boolean = false,
++  iWays : Int = 0,
++  dWays : Int = 0,
+   atomics: Boolean = false,
+   compressedGen: Boolean = false,
+   singleCycleMulDiv : Boolean = true,
+@@ -71,6 +73,8 @@ object GenCoreDefault{
+       opt[Int]("pmpGranularity")    action { (v, c) => c.copy(pmpGranularity = v)   } text("Granularity of PMP regions (in bytes)")
+       opt[String]("pmpAddressMatchingModes")    action { (v, c) => c.copy(pmpAddressMatchingModes = v)   } text("Which PMP address matching modes to support (comma-separated, out of [NA4, NAPOT, TOR])")
+       opt[Boolean]("mulDiv")    action { (v, c) => c.copy(mulDiv = v)   } text("set RV32IM")
++      opt[Int]("iWays")    action { (v, c) => c.copy(iWays = v)   } text("instruction cache ways (0: default)")
++      opt[Int]("dWays")    action { (v, c) => c.copy(dWays = v)   } text("data cache ways (0: default)")
+       opt[Boolean]("cfu")       action { (v, c) => c.copy(cfu = v)   } text("If true, add custom function unit interface")
+       opt[Boolean]("atomics")    action { (v, c) => c.copy(atomics = v)   } text("set RV32I[A]")
+       opt[Boolean]("compressedGen")    action { (v, c) => c.copy(compressedGen = v)   } text("set RV32I[C]")
+@@ -115,7 +119,7 @@ object GenCoreDefault{
+             config = InstructionCacheConfig(
+               cacheSize = argConfig.iCacheSize,
+               bytePerLine = 32,
+-              wayCount = if(linux) ((argConfig.iCacheSize + 4095) / 4096) else 1,
++              wayCount = if(argConfig.iWays > 0) argConfig.iWays else if(linux) ((argConfig.iCacheSize + 4095) / 4096) else 1,
+               addressWidth = 32,
+               cpuDataWidth = 32,
+               memDataWidth = 32,
+@@ -144,7 +148,7 @@ object GenCoreDefault{
+             config = new DataCacheConfig(
+               cacheSize = argConfig.dCacheSize,
+               bytePerLine = 32,
+-              wayCount = if(linux) ((argConfig.dCacheSize + 4095) / 4096) else 1,
++              wayCount = if(argConfig.dWays > 0) argConfig.dWays else if(linux) ((argConfig.dCacheSize + 4095) / 4096) else 1,
+               addressWidth = 32,
+               cpuDataWidth = 32,
+               memDataWidth = 32,

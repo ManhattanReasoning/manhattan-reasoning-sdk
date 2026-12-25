@@ -156,10 +156,19 @@ static void R_GenerateComposite(int texnum)
 #ifdef MRW_PACK
 // everything about textures is precomputed in the map pack:
 // mrw_ptex[t] gives the definition (in the WAD), the masked width and the
-// height, plus a table with, for every column, the WAD offset of the column
-// data when exactly one patch covers it (returned directly, as vanilla
-// does), or 0xffffffff when the column has to be composited (zero or
-// several patches; done per call into colbuf).
+// height, plus a table with, for every column, the WAD offset of
+//   - the column data when exactly one patch covers it (returned directly,
+//     as vanilla does; below 16 MB),
+//   - or the column composited by mappack.py (zero or several patches),
+//     stored in the pack, which lies below the WAD: the offset wraps, so it
+//     is at or above MRW_PRECOMP_MIN,
+//   - or 0xffffffff for a composite column the pack had no room for:
+//     composited here, per call, from the patches.
+// A composite is always returned in colbuf, filled exactly as compositing
+// at run time fills it (its first `height` bytes), so the bytes past the
+// height, which R_DrawColumn reads for a texture shorter than 128 (vanilla's
+// tiling quirk), are what they would have been: precompositing never changes
+// a frame.
 // RAM: texturetranslation only.
 #include "mrw_pack.h"
 extern const byte *mrw_wad_base;
@@ -167,7 +176,8 @@ const mrw_packtex_t *mrw_ptex;
 static const short *ppnames;     // PNAMES index -> lump number (in the pack)
 #define TEXDEF(t) ((const mrw_maptexture_t *)(mrw_wad_base + mrw_ptex[t].def))
 #define MRW_COLBUF 256
-static byte colbuf[MRW_COLBUF];
+#define MRW_PRECOMP_MIN 0xff000000u
+static byte colbuf[MRW_COLBUF] __attribute__((aligned(4)));
 
 byte *R_GetColumn(int tex, int col)
 {
@@ -179,15 +189,22 @@ byte *R_GetColumn(int tex, int col)
 
     col &= pt->widthmask;
     e = ((const unsigned int *)(mrw_pack + pt->cols))[col];
-    if (e != 0xffffffffu)
+    if (e < MRW_PRECOMP_MIN)
         return (byte *)mrw_wad_base + e;
+
+    height = (short)pt->height;
+    if (height > MRW_COLBUF)
+        height = MRW_COLBUF;
+    if (e != 0xffffffffu)
+    {
+        if (height > 0)
+            memcpy(colbuf, mrw_wad_base + e, height);
+        return colbuf;
+    }
 
     // composite this one column
     def = TEXDEF(tex);
     n = SHORT(def->patchcount);
-    height = SHORT(def->height);
-    if (height > MRW_COLBUF)
-        height = MRW_COLBUF;
     memset(colbuf, 0, height);
     for (i = 0, mp = def->patches; i < n; i++, mp++)
     {

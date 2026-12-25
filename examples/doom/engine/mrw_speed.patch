@@ -1,0 +1,203 @@
+diff -ruN a/g_game.c b/g_game.c
+--- a/g_game.c	2026-12-25 12:35:23
++++ b/g_game.c	2026-12-25 12:35:24
+@@ -29,6 +29,10 @@
+ #include "deh_misc.h"
+ 
+ #include "z_zone.h"
++#ifdef MRW
++#define MRW_TABLES_NO_REDIRECT   // only MRW_TablesLevelStart/End here
++#include "mrw_tables.h"
++#endif
+ #include "f_finale.h"
+ #include "m_argv.h"
+ #include "mrw_port.h"
+@@ -656,7 +660,13 @@
+ 	memset (players[i].frags,0,sizeof(players[i].frags)); 
+     } 
+ 		 
++#ifdef MRW
++    MRW_TablesLevelEnd();   // before P_SetupLevel frees and refills the zone
++#endif
+     P_SetupLevel (gameepisode, gamemap, 0, gameskill);    
++#ifdef MRW
++    MRW_TablesLevelStart();
++#endif
+     displayplayer = consoleplayer;		// view the guy you are playing    
+     gameaction = ga_nothing; 
+     Z_CheckHeap ();
+diff -ruN a/r_bsp.c b/r_bsp.c
+--- a/r_bsp.c	2026-12-25 12:35:23
++++ b/r_bsp.c	2026-12-25 12:35:24
+@@ -32,6 +32,9 @@
+ // State.
+ #include "doomstat.h"
+ #include "r_state.h"
++#ifdef MRW
++#include "mrw_tables.h"   // MRW: the tables through RAM copies (last include)
++#endif
+ 
+ //#include "r_local.h"
+ 
+diff -ruN a/r_draw.c b/r_draw.c
+--- a/r_draw.c	2026-12-25 12:35:23
++++ b/r_draw.c	2026-12-25 12:35:24
+@@ -129,6 +129,28 @@
+     fracstep = dc_iscale; 
+     frac = dc_texturemid + (dc_yl-centery)*fracstep; 
+ 
++#ifdef MRW
++    // MRW: the source and colormap in locals (a byte store may alias any
++    // global, so the plain loop reloads both for every pixel), two pixels
++    // per pass. Same arithmetic, same pixels.
++    {
++        const byte *source = dc_source;
++        const lighttable_t *colormap = dc_colormap;
++        int n = count + 1;
++        while (n >= 2)
++        {
++            byte a = source[(frac >> FRACBITS) & 127];
++            byte b = source[((frac + fracstep) >> FRACBITS) & 127];
++            frac += 2 * fracstep;
++            dest[0] = colormap[a];
++            dest[SCREENWIDTH] = colormap[b];
++            dest += 2 * SCREENWIDTH;
++            n -= 2;
++        }
++        if (n)
++            *dest = colormap[source[(frac >> FRACBITS) & 127]];
++    }
++#else
+     // Inner loop that does the actual texture mapping,
+     //  e.g. a DDA-lile scaling.
+     // This is as fast as it gets.
+@@ -142,6 +164,7 @@
+ 	frac += fracstep;
+ 	
+     } while (count--); 
++#endif
+ } 
+ 
+ 
+@@ -631,6 +654,27 @@
+     // We do not check for zero spans here?
+     count = ds_x2 - ds_x1;
+ 
++#ifdef MRW
++    // MRW: as R_DrawColumn, locals and two pixels per pass.
++    {
++        const byte *source = ds_source;
++        const lighttable_t *colormap = ds_colormap;
++        int n = count + 1;
++        while (n >= 2)
++        {
++            unsigned int p1 = position + step;
++            byte a = source[((position >> 4) & 0x0fc0) | (position >> 26)];
++            byte b = source[((p1 >> 4) & 0x0fc0) | (p1 >> 26)];
++            position = p1 + step;
++            dest[0] = colormap[a];
++            dest[1] = colormap[b];
++            dest += 2;
++            n -= 2;
++        }
++        if (n)
++            *dest = colormap[source[((position >> 4) & 0x0fc0) | (position >> 26)]];
++    }
++#else
+     do
+     {
+ 	// Calculate current texture index in u,v.
+@@ -645,6 +689,7 @@
+         position += step;
+ 
+     } while (count--);
++#endif
+ }
+ 
+ 
+diff -ruN a/r_main.c b/r_main.c
+--- a/r_main.c	2026-12-25 12:35:23
++++ b/r_main.c	2026-12-25 12:35:24
+@@ -34,6 +34,9 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
++#ifdef MRW
++#include "mrw_tables.h"   // MRW: the tables through RAM copies (last include)
++#endif
+ 
+ 
+ 
+diff -ruN a/r_plane.c b/r_plane.c
+--- a/r_plane.c	2026-12-25 12:35:23
++++ b/r_plane.c	2026-12-25 12:35:24
+@@ -31,6 +31,9 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
++#ifdef MRW
++#include "mrw_tables.h"   // MRW: the tables through RAM copies (last include)
++#endif
+ 
+ 
+ 
+diff -ruN a/r_segs.c b/r_segs.c
+--- a/r_segs.c	2026-12-25 12:35:23
++++ b/r_segs.c	2026-12-25 12:35:24
+@@ -31,6 +31,9 @@
+ 
+ #include "r_local.h"
+ #include "r_sky.h"
++#ifdef MRW
++#include "mrw_tables.h"   // MRW: the tables through RAM copies (last include)
++#endif
+ 
+ 
+ // OPTIMIZE: closed two sided lines as single sided
+@@ -252,7 +255,11 @@
+ 	{
+ 	    // calculate texture offset
+ 	    angle = (rw_centerangle + xtoviewangle[rw_x])>>ANGLETOFINESHIFT;
++	    #ifdef MRW
++	    texturecolumn = rw_offset-FixedMul(mrw_finetangent(angle),rw_distance);
++#else
+ 	    texturecolumn = rw_offset-FixedMul(finetangent[angle],rw_distance);
++#endif
+ 	    texturecolumn >>= FRACBITS;
+ 	    // calculate lighting
+ 	    index = rw_scale>>LIGHTSCALESHIFT;
+diff -ruN a/z_zone.c b/z_zone.c
+--- a/z_zone.c	2026-12-25 12:35:23
++++ b/z_zone.c	2026-12-25 12:35:24
+@@ -18,6 +18,9 @@
+ 
+ 
+ #include "z_zone.h"
++#ifdef MRW
++int MRW_TablesRelease(void);
++#endif
+ #include "i_system.h"
+ #include "doomtype.h"
+ 
+@@ -204,6 +207,9 @@
+     memblock_t* newblock;
+     memblock_t*	base;
+     void *result;
++#ifdef MRW
++    int mrw_size = size;
++#endif
+ 
+ #ifdef MRW_ZDEBUG
+     if (size >= MRW_ZDEBUG)
+@@ -234,6 +240,11 @@
+         if (rover == start)
+         {
+             // scanned all the way around the list
++#ifdef MRW
++            // MRW: the RAM copies of the lookup tables are only a cache
++            if (MRW_TablesRelease())
++                return Z_Malloc(mrw_size, tag, user);
++#endif
+             I_Error ("Z_Malloc: failed on allocation of %i bytes", size);
+         }
+ 	

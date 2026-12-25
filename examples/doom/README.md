@@ -1,6 +1,6 @@
 # Doom: a RISC-V CPU in your design runs Freedoom
 
-A user design with its own CPU: a VexRiscv RV32IM core at 85 MHz with 240 KB
+A user design with its own CPU: a VexRiscv RV32IM core at 85 MHz with 232 KB
 of RAM and a 320x200 framebuffer. It runs a port of
 [doomgeneric](https://github.com/ozkl/doomgeneric) with the
 [Freedoom](https://freedoom.github.io/) Phase 1 game data. The engine and the
@@ -88,12 +88,12 @@ when it finishes, or fails, which is the same as `mrg reset`; running
 
 ```text
 flash mode quad, status 0x40
-MRW_PackInit: map pack at 0x20200000, 1394320 bytes, 9 maps
+MRW_PackInit: map pack at 0x20200000, 2095504 bytes, 9 maps
 Doom Generic 0.1
 Z_Init: Init zone memory allocation daemon.
 ...
 title screen: 52.5 fps
-E1M1, nobody watching: 12.0 fps
+E1M1, nobody watching: 19.4 fps
 saved doom.png
 the board stays reserved for the live view; run `mrg reset` when you are done
 ```
@@ -108,7 +108,7 @@ the board stays reserved for the live view; run `mrg reset` when you are done
  0x000000  0x20000000  engine (XIP)  <----|  doom_flash_rd: 64 KB line    |<-- spiflash_rd_*
  0x200000  0x20200000  map pack      <----|  cache in front of the        |    (platform flash
  0x400000  0x20400000  MRGWAD01 WAD  <----|  platform flash read engine   |     read engine)
-                                          |  VexRiscv RV32IM, 240 KB RAM  |
+                                          |  VexRiscv RV32IM, 232 KB RAM  |
                                           |  doom_fb: 320x200 RGB332      |<-- Wishbone user
                                           |  registers, keys, frame gate  |    region (SDK)
                                           +-------------------------------+
@@ -119,8 +119,16 @@ the board stays reserved for the live view; run `mrg reset` when you are done
   I/O, about 12.5 MB/s. `doom_flash_rd.v` is a direct-mapped cache of 2048
   32-byte lines in block RAM. A miss asks the engine for the line plus the
   next one (host register 0x010 sets 0 to 3 extra lines) and hands the CPU
-  each word as it arrives. The CPU's own 4 KB caches sit in front of it; the
-  engine keeps its hottest code in RAM.
+  each word as it arrives. The CPU's own caches (8 KB for instructions,
+  16 KB 2-way for data) sit in front of it, and their refills are bursts:
+  from RAM and from line cache hits they stream one word per cycle.
+* **What stays out of flash.** The engine keeps its hottest code in RAM, and
+  when a level leaves room it copies the renderer's lookup tables there too
+  (`port/mrw_tables.c`; they go back to flash before the zone could run
+  out). Wall columns made of several patches are composited ahead of time by
+  `tools/mappack.py` and stored in the map pack, textures the maps use first,
+  so drawing a wall never walks the patches at run time. All of this is
+  exact: the engine draws the same pixels as without it.
 * **Picture.** The CPU draws RGB332 pixels straight into the framebuffer. The
   framebuffer speaks the live view's adapter layout (`MVGA` at 0x300, a page
   window at 0x400, dirty bits), so `VgaLayout.detect`, `App.frames()` and
@@ -163,7 +171,8 @@ The gate is entirely in hardware and works with the SDK's ordinary
 
 ### Measured
 
-On a board, 50 s of E1M1 with the same key script (`tools/gameplay.keys`),
+Measured with 0.9.0 (before the speedups below; the gate works the same). On
+a board, 50 s of E1M1 with the same key script (`tools/gameplay.keys`),
 from a machine about 14 ms from the service:
 
 | | engine fps | whole frames recorded | skipped | torn |
@@ -175,9 +184,37 @@ With the gate on, the 1030 frames carry consecutive engine frame numbers, so
 every frame the engine drew is in the recording. The engine waits about 20 ms
 per frame for the copy (63 pages); more of that is the round trip than the
 reading, so a reader farther away sees fewer frames per second, and the
-picture stays whole. Other figures: title screen 52 fps, the E1M1 start view
-12 fps, the line cache serves about 80 % of the CPU's flash words, and the
+picture stays whole. Other figures (0.9.0): title screen 52 fps, the E1M1
+start view 12 fps (19.4 fps now), the line cache serves about 80 % of the CPU's flash words, and the
 CPU waits on flash about a quarter of the time.
+
+### Speed
+
+The benchmark is Doom's own: `-timedemo demo1` (Freedoom's E1M6 demo) draws
+one frame per game tic, so every run draws exactly the same frames, and with
+`-framecrc` the engine prints a hash of the frames every 256 frames. Frames
+100 to about 2000 on a board:
+
+| | design clock | fps |
+|---|---|---|
+| 0.9.0 (4 KB caches, single-word refills) | 85.7 MHz | 12.0 |
+| this version | 85.7 MHz | **20.8** |
+| this version, overclocked (`app.reclock(100_000_000)`) | 100 MHz | 22.7 |
+
+The two versions and both clocks print the same frame hashes. Where the time
+went before: about a third of all cycles waited on flash reads (texture
+columns, the renderer's tables and the map data), and cache refills took two
+cycles per word from RAM and three from the line cache. Each step's gain in
+the simulator, in cycles per frame: burst refills 8%, bigger caches with
+dynamic branch prediction 14%, tables in RAM 7%, the column and span loops
+rewritten 7%, columns composited ahead of time 10%.
+
+The design clock is the platform PLL's 600 MHz divided by a whole number, so
+the next steps up are 100, 120 and 150 MHz. The flash read engine stays at
+the platform's 50 MHz, which is why 100 MHz gives 9 % and not 17 %. Static
+timing puts this design at about 90 MHz, so 100 MHz runs on the margin
+silicon usually has: it played the whole benchmark with the right hashes,
+but it is not guaranteed. At 120 MHz it does not start.
 
 ## Register map (byte addresses)
 
@@ -205,8 +242,9 @@ CPU waits on flash about a quarter of the time.
 `tests/test_doom.py` needs no board, no Freedoom and no engine build:
 
 * `tools/mkimage.py` lays out an image and rejects bad inputs;
-* `sim/flash_rd_tb.cpp` drives the line cache with random bursts, conflicts
-  and prefetch changes against a model of the read engine and checks every
+* `sim/flash_rd_tb.cpp` drives the line cache with random runs of reads,
+  Wishbone incrementing bursts as the CPU caches issue them, conflicts and
+  prefetch changes against a model of the read engine and checks every
   word (Verilator);
 * `sim/sim_main.cpp` runs the whole design with a small test program
   (`sim/test/`, committed as `test.bin`, 2 KB) and checks the console,
@@ -228,7 +266,7 @@ at 0x100000 of a 16 MB file (`tools/mkimage.py ... --full16`) and run
 | `rtl/` | `doom_top.v` (top), `doom_soc.v` (CPU, RAM, registers, gate), `doom_flash_rd.v` (line cache), `doom_fb.v` (framebuffer and adapter), `doom_vexriscv.v` (generated VexRiscv) |
 | `build_image.sh` | fetches and builds everything that goes into `build/doom.img` |
 | `engine/` | the port (`port/`, `libc/`), the patch against doomgeneric, the file list and Makefile |
-| `tools/` | `wadtool.py` (strip and pack the WAD), `mappack.py` (level data precomputed for flash), `mkimage.py`, `record.py`, `gameplay.keys` |
+| `tools/` | `wadtool.py` (strip and pack the WAD), `mappack.py` (level data and composited columns precomputed for flash), `mkimage.py`, `record.py`, `gameplay.keys`, `gen_vexriscv.sh` (regenerates `rtl/doom_vexriscv.v`) |
 | `sim/` | Verilator harness, line cache stress test, test program |
 
 ## Licenses and credits
@@ -243,4 +281,5 @@ at 0x100000 of a 16 MB file (`tools/mkimage.py ... --full16`) and run
   (`engine/COPYING`). doomgeneric is fetched at a pinned commit, not included.
 * **The gateware** (`rtl/`) and the rest of the example are MIT, like this
   repository. `doom_vexriscv.v` is generated from
-  [VexRiscv](https://github.com/SpinalHDL/VexRiscv) (MIT).
+  [VexRiscv](https://github.com/SpinalHDL/VexRiscv) (MIT) by
+  `tools/gen_vexriscv.sh`.

@@ -154,12 +154,14 @@ module doom_soc #(
     wire          s_we    [0:NS-1];
     wire [31:0]   s_dat_w [0:NS-1];
     wire [3:0]    s_sel   [0:NS-1];
+    wire [2:0]    s_cti   [0:NS-1];
     genvar g;
     generate for (g = 0; g < NS; g = g + 1) begin : smux
         assign s_adr[g]   = gnt_d[g] ? d_adr   : i_adr;
         assign s_we[g]    = gnt_d[g] ? d_we    : i_we;
         assign s_dat_w[g] = gnt_d[g] ? d_dat_w : i_dat_w;
         assign s_sel[g]   = gnt_d[g] ? d_sel   : i_sel;
+        assign s_cti[g]   = gnt_d[g] ? d_cti   : i_cti;
     end endgenerate
 
     wire [31:0] s_dat_r [0:NS-1];
@@ -202,7 +204,12 @@ module doom_soc #(
     reg [7:0] ram3 [0:RAM_WORDS-1];
     reg [31:0] ram_q;
     reg        ram_ack;
-    wire [15:0] ram_idx = s_adr[1][15:0];
+    // Cache refills are incrementing bursts (CTI 010 on every word but the
+    // last). While a burst read is being acknowledged the RAM already reads
+    // the next word, so a refill streams one word per cycle; a single access
+    // is acknowledged one cycle after its strobe, as before.
+    wire        ram_more = ram_ack && !s_we[1] && s_cti[1] == 3'b010;
+    wire [15:0] ram_idx = ram_more ? s_adr[1][15:0] + 16'd1 : s_adr[1][15:0];
     wire        ram_wr  = s_stb[1] && s_we[1] && !ram_ack;
     always @(posedge clk) begin
         if (ram_wr && s_sel[1][0]) ram0[ram_idx] <= s_dat_w[1][7:0];
@@ -212,7 +219,7 @@ module doom_soc #(
         ram_q <= {ram3[ram_idx], ram2[ram_idx], ram1[ram_idx], ram0[ram_idx]};
     end
     always @(posedge clk)
-        ram_ack <= !cpu_rst && s_stb[1] && !ram_ack;
+        ram_ack <= !cpu_rst && s_stb[1] && (!ram_ack || ram_more);
     assign s_dat_r[1] = ram_q;
     assign s_ack[1]   = ram_ack;
 
@@ -233,6 +240,7 @@ module doom_soc #(
         .wb_stb      (s_stb[2]),
         .wb_we       (s_we[2]),
         .wb_adr      (s_adr[2][21:0]),
+        .wb_cti      (s_cti[2]),
         .wb_dat_r    (s_dat_r[2]),
         .wb_ack      (s_ack[2]),
         .cfg_pf      (flash_cfg[1:0]),
@@ -295,18 +303,25 @@ module doom_soc #(
     // Timers (run while the design is out of reset, also with the CPU held)
     // =====================================================================
     reg [63:0] cycles;
-    reg [15:0] us_div_cnt;
+    // us_left counts down from usec_div - 1; the microsecond tick is the cycle
+    // it reads 0. A zero test of a register (not an add-and-compare against
+    // usec_div) keeps the tick, and everything timed by it, off the critical
+    // path.
+    reg [15:0] us_left;
+    reg [15:0] usec_div_m1;
     reg [31:0] usec;
     reg [9:0]  ms_div_cnt;
     reg [31:0] msec;
+    wire       us_tick = us_left == 16'd0;
     always @(posedge clk) begin
+        usec_div_m1 <= usec_div - 16'd1;
         if (rst) begin
-            cycles <= 64'd0; us_div_cnt <= 16'd0; usec <= 32'd0;
+            cycles <= 64'd0; us_left <= 16'd0; usec <= 32'd0;
             ms_div_cnt <= 10'd0; msec <= 32'd0;
         end else begin
             cycles <= cycles + 64'd1;
-            if (us_div_cnt + 16'd1 >= usec_div) begin
-                us_div_cnt <= 16'd0;
+            if (us_tick) begin
+                us_left <= usec_div_m1;
                 usec <= usec + 32'd1;
                 if (ms_div_cnt == 10'd999) begin
                     ms_div_cnt <= 10'd0;
@@ -315,7 +330,7 @@ module doom_soc #(
                     ms_div_cnt <= ms_div_cnt + 10'd1;
                 end
             end else begin
-                us_div_cnt <= us_div_cnt + 16'd1;
+                us_left <= us_left - 16'd1;
             end
         end
     end
@@ -487,7 +502,6 @@ module doom_soc #(
     reg  [17:0] poll_age;                   // us since the last DIRTY poll (saturates)
     reg  [12:0] sweep_idle;                 // us since the last host access in G_SWEEP
     reg  [9:0]  ms_q;
-    wire        us_tick = us_div_cnt + 16'd1 >= usec_div;
     wire        ms_tick = us_tick && ms_div_cnt == 10'd999;
     wire        host_access = wb_cyc && wb_stb;
     wire        polled = poll_age < 18'd200000;

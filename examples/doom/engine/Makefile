@@ -8,12 +8,12 @@ CC      := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 SIZE    := $(CROSS)size
 OUT     ?= out
-RAM_SIZE   ?= 245760
+RAM_SIZE   ?= 237568
 STACK_SIZE ?= 3072
 MRW_ARGS   ?=
 EXTRA_DEFS ?= -DMRW_DIRECT_FB=1
 DOOM_SRC := $(filter-out src/doom/m_config.c src/doom/s_sound.c src/doom/sounds.c src/doom/i_sound.c src/doom/p_saveg.c,$(wildcard src/doom/*.c))
-PORT_SRC := src/port/i_video_mrw.c src/port/i_system_mrw.c src/port/w_wad_mrw.c src/port/mrw_main.c src/port/mrw_checks.c src/port/r_textures_mrw.c src/port/m_config_mrw.c src/port/s_sound_mrw.c src/port/r_viewtables_mrw.c src/port/mrw_pack.c src/port/p_saveg_mrw.c
+PORT_SRC := src/port/i_video_mrw.c src/port/i_system_mrw.c src/port/w_wad_mrw.c src/port/mrw_main.c src/port/mrw_checks.c src/port/r_textures_mrw.c src/port/m_config_mrw.c src/port/s_sound_mrw.c src/port/r_viewtables_mrw.c src/port/mrw_pack.c src/port/p_saveg_mrw.c src/port/mrw_tables.c
 DEFS    := -DMRW -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 '-DMRW_ARGS="$(MRW_ARGS)"' $(EXTRA_DEFS)
 ARCH    := -march=rv32im -mabi=ilp32
 OPT     ?= -O2
@@ -54,7 +54,8 @@ $(OUT)/bootrom.bin: src/port/bootrom.S
 HOT ?= R_StoreWallRange R_RenderSegLoop R_GetColumn R_AddLine FixedDiv FixedMul R_Subsector R_CheckPlane \
        R_CheckBBox R_MapPlane R_PointToDist R_RenderBSPNode R_FindPlane R_PointToAngle R_ProjectSprite R_DrawColumn \
        R_SegBackSector R_VPAllocColumn R_DrawSpan R_PointOnSide R_ScaleFromGlobalAngle R_ClipPassWallSegment \
-       R_ClipSolidWallSegment R_DrawMaskedColumn
+       R_ClipSolidWallSegment R_DrawMaskedColumn memcpy memset P_CrossSubsector P_CrossBSPNode R_MakeSpans \
+       W_CacheLumpNum SlopeDiv
 RENAMES := $(foreach f,$(HOT),--rename-section .text.$(f)=.ramtext.$(f))
 LIBGCC := $(shell $(CC) $(ARCH) -print-libgcc-file-name)
 
