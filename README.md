@@ -311,6 +311,8 @@ In Python:
 ```python
 link = app.share()          # or app.share("play")
 print(link.url, link.mode, link.ends_at)
+screen = link.channel("screen")   # a Channel: .id, .name, .kind, .view, .raw
+print(screen.kind, screen.view, screen["width"], screen["height"])
 link.set_mode("play")
 link.revoke()
 app.share_link()            # the session's link, or None
@@ -335,10 +337,17 @@ app.share_link()            # the session's link, or None
   with 4412). The SDK reconnects and re-sends whatever was still unanswered,
   which never ran, so your calls, `frames()` and the live view just carry
   on.
-- The link shares the design's live view and keyboard, which the server
-  finds on the board (an `mrw_vga_adapter` at byte 0x300, as for the live
-  view); `link.channels` lists what it shares. A design without one gets
-  `no_channels` ("this design has nothing to share").
+- A link shares the design's **channels**. Each has a name, a **kind** (how
+  the service talks to the board: `region`, a block of memory read over and
+  over; `fifo`, words drained from or pushed to a port; `input`, viewer
+  values written to registers) and a **view** (how the page shows it, such as
+  `image` or `keys`). Today the service finds the channels itself: a design
+  with the live view's adapter (an `mrw_vga_adapter` at byte 0x300) shares a
+  region "screen" (view `image`) and an input "keys" (view `keys`).
+  `link.channels` lists them (`link.channels_from` says where they came
+  from), and kinds or views this SDK doesn't know yet are kept as the server
+  sent them. A design with nothing to share gets `no_channels` ("this design
+  has nothing to share").
 
 ### Board peripherals
 

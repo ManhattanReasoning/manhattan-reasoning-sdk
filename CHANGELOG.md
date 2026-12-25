@@ -10,8 +10,15 @@
   keyboard, `--watch` switches back, `--revoke` (`link.revoke()`) ends the
   link. A link ends with its session (`mrg reset` or the session's time
   limit, `link.ends_at`). `app.share_link()` returns the session's link, or
-  None. `link.channels` lists what the link shares (the server's channel
-  descriptions; unknown types are kept as given).
+  None. `link.channels` lists what the link shares as `Channel`s, each
+  with an `id`, a `name`, a `kind` (`region`: memory read over and over;
+  `fifo`: words drained from or pushed to a port; `input`: viewer values
+  written to registers) and a `view`, a hint for the page (`image`,
+  `keys`, ...); `.raw` holds the server's whole descriptor, and kinds and
+  views this SDK doesn't know are kept as given. `link.channel(name)` finds
+  one: a design with the live view's adapter shares region "screen" (view
+  `image`) and input "keys" (view `keys`). `link.channels_from` says where
+  the channels came from (`detected`, `build` or `request`).
   `mrg run ... --view --share [--share-mode play]` makes the link as soon
   as the board is up, instead of opening a local view, prints it and opens
   it (`$MRG_NO_BROWSER` prints only). Clear errors when the design has

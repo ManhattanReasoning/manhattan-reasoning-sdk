@@ -41,6 +41,10 @@ _WS_OPEN_TIMEOUT = 10.0
 # refusals before accepting -- board not reserved, not your session -- reach
 # the client as an HTTP status on the handshake instead.)
 _CLOSE_BUSY = 4409
+# (Share links' public viewer sockets, /play/{token}/stream, use 4409 for
+# "the channels changed: reconnect now". That never reaches this transport,
+# which only opens the owner's /sessions/{id}/stream; here 4409 keeps its
+# meaning above. It is never treated as a move (4412): nothing is re-sent.)
 
 # The session ended (idle timeout, maximum length, released, or reset). Final:
 # the stream must not reconnect into a refusal.

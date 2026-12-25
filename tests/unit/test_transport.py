@@ -587,6 +587,16 @@ def test_moving_over_and_over_gives_up(server, transports):
     assert len(server.paths) == _transport._MAX_MOVES + 1
 
 
+def test_4409_is_not_a_move(server, transports):
+    # Share viewers use 4409 for "channels changed"; the owner's stream never
+    # gets that, and here 4409 keeps meaning "in use": no re-send.
+    t = transports(server)
+    server.close_with, server.close_times = (4409, "FPGA is busy"), 1
+    with pytest.raises(ConnectionError, match="in use by another connection"):
+        t.read(0x0)
+    assert len(server.requests) == 1 and len(server.paths) == 1
+
+
 def test_board_unavailable_during_a_call_may_have_run(server, transports):
     # 4503: a forwarded request stalled, so it may or may not have run; the
     # call fails and is not re-sent.

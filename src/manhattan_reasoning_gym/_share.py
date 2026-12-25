@@ -1,11 +1,16 @@
 """Share links: a public page where anyone with the link uses one of your
-sessions' **channels** (phase 1: its live view and keyboard), with no account.
+sessions' **channels**, with no account.
 
-A channel is one way of talking to the design, of a known type
-(``framebuffer``, ``keys``; more types later). The server finds the
-design's channels itself, serves them to every viewer, and nothing runs on
-your machine once the link exists. This module doesn't assume any channel
-type: ``ShareLink.channels`` is what the server reports.
+A channel is one way of talking to the design. Its **kind** says how the
+server talks to the board: ``region`` (a block of memory read over and
+over), ``fifo`` (words drained from, or pushed to, a data port) or
+``input`` (viewer values packed into register words). Its **view** is a
+hint for the page (``image``, ``keys``, ...); the server never uses it.
+Today the server finds the channels itself, from a preset: a design with
+the live-view adapter gets a region "screen" (view ``image``) and an input
+"keys" (view ``keys``). This module assumes no kind or view:
+``ShareLink.channels`` holds the server's descriptors as given, including
+kinds and views this SDK doesn't know yet.
 
 A link belongs to one session and ends with it. Your own connection to the
 board keeps working while a link is open: the server relays it next to the
@@ -31,10 +36,17 @@ from . import _client
 #: The two things a link can let its viewers do.
 MODES = ("watch", "play")
 
+#: The channel kinds the server knows today. A descriptor with another kind
+#: is kept as given (``Channel.kind``), not dropped.
+KINDS = ("region", "fifo", "input")
+
 _HINTS = {
     "no_channels": (
         "This design has nothing to share: no live view adapter found "
         "(an mrw_vga_adapter at byte 0x300; see examples/vga_pong)."
+    ),
+    "share_unavailable": (
+        "Sharing isn't available on this server right now."
     ),
     "session_not_found": (
         "No such session, it has ended, or it isn't yours. "
@@ -49,8 +61,8 @@ _HINTS = {
 
 class ShareError(RuntimeError):
     """The server refused a share-link call. ``code`` is its error code
-    (``no_channels``, ``session_not_found``,
-    ``share_not_found``, ``board_unavailable``, ...), ``status`` the HTTP
+    (``no_channels``, ``session_not_found``, ``share_not_found``,
+    ``board_unavailable``, ``share_unavailable``, ...), ``status`` the HTTP
     status."""
 
     def __init__(self, status: int, code: str, message: str) -> None:
@@ -79,6 +91,50 @@ def _parse_time(value) -> datetime | None:
         return None
 
 
+@dataclass(frozen=True)
+class Channel:
+    """One channel of a share link: the server's public descriptor.
+
+    ``id`` prefixes the channel's messages on the share page's stream;
+    ``name`` is its label, unique within the link (``"screen"``,
+    ``"keys"``); ``kind`` is ``"region"``, ``"fifo"`` or ``"input"``;
+    ``view`` is the page's hint (``"image"``, ``"keys"``, ..., or None);
+    ``sharing`` is ``"broadcast"`` or ``"turns"`` for viewer-to-board
+    channels (None otherwise). Every other field the server sent (a
+    region's ``bytes``, ``width``/``height``/``format`` for an image, an
+    input's ``fields``, ...) is in ``raw``, and ``channel["width"]`` /
+    ``channel.get("width")`` read it. Kinds and views this SDK doesn't know
+    are kept as given.
+    """
+
+    id: int | None
+    name: str
+    kind: str | None
+    view: str | None = None
+    sharing: str | None = None
+    raw: dict = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_json(cls, data: dict) -> Channel:
+        cid = data.get("id")
+        name, kind = data.get("name"), data.get("kind")
+        view, sharing = data.get("view"), data.get("sharing")
+        return cls(
+            id=cid if isinstance(cid, int) and not isinstance(cid, bool) else None,
+            name=name if isinstance(name, str) else "",
+            kind=kind if isinstance(kind, str) else None,
+            view=view if isinstance(view, str) else None,
+            sharing=sharing if isinstance(sharing, str) else None,
+            raw=dict(data),
+        )
+
+    def __getitem__(self, key: str):
+        return self.raw[key]
+
+    def get(self, key: str, default=None):
+        return self.raw.get(key, default)
+
+
 @dataclass
 class ShareLink:
     """A share link of one of your sessions.
@@ -87,19 +143,23 @@ class ShareLink:
     ``mode`` is ``"watch"`` (viewers get the design's output, their input is
     ignored) or ``"play"`` (their input reaches the design too, for example
     keys to its virtual keyboard; all players share it). ``channels`` is
-    what the link shares, as the server describes it: a list of dicts with
-    at least ``id`` and ``type`` (``"framebuffer"`` with its size and
-    format, ``"keys"``, and later other types). ``ends_at``
+    what the link shares: a list of ``Channel`` (``.id``, ``.name``,
+    ``.kind``, ``.view``, and the server's descriptor in ``.raw``);
+    ``channel(name)`` finds one. ``channels_from`` says where they came
+    from: ``"detected"`` (a preset, such as the live-view adapter),
+    ``"build"`` or ``"request"``. ``url`` and ``token`` are None if the
+    server can no longer rebuild them (its signing secret changed). ``ends_at``
     is the latest the link can last, the session's own limit (None when the
     server doesn't know it); ``mrg reset`` or releasing the session ends it
     sooner. ``viewers``/``max_viewers`` are as of the last call.
     """
 
-    url: str
+    url: str | None
     mode: str
     session_id: str
-    channels: list[dict] = field(default_factory=list)
-    token: str = field(default="", repr=False)
+    channels: list[Channel] = field(default_factory=list)
+    channels_from: str | None = None
+    token: str | None = field(default="", repr=False)
     created_at: datetime | None = None
     ends_at: datetime | None = None
     viewers: int = 0
@@ -112,12 +172,13 @@ class ShareLink:
         cls, data: dict, session_id: str, api_key: str, api_url: str,
     ) -> ShareLink:
         return cls(
-            url=data["url"],
+            url=data.get("url"),
             mode=data.get("mode", "watch"),
             session_id=session_id,
-            channels=[c for c in data.get("channels") or []
+            channels=[Channel.from_json(c) for c in data.get("channels") or []
                       if isinstance(c, dict)],
-            token=data.get("token", ""),
+            channels_from=data.get("channels_from"),
+            token=data.get("token"),
             created_at=_parse_time(data.get("created_at")),
             ends_at=_parse_time(data.get("ends_at")),
             viewers=int(data.get("viewers") or 0),
@@ -130,14 +191,14 @@ class ShareLink:
         fresh = ShareLink.from_json(
             data, self.session_id, self._api_key, self._api_url
         )
-        for name in ("url", "mode", "channels", "token", "created_at", "ends_at",
-                     "viewers", "max_viewers"):
+        for name in ("url", "mode", "channels", "channels_from", "token",
+                     "created_at", "ends_at", "viewers", "max_viewers"):
             setattr(self, name, getattr(fresh, name))
 
-    def channel(self, type: str) -> dict | None:
-        """The first channel of this ``type`` (``"framebuffer"``,
-        ``"keys"``, ...), or None if the link has none."""
-        return next((c for c in self.channels if c.get("type") == type), None)
+    def channel(self, name: str) -> Channel | None:
+        """The channel called ``name`` (``"screen"``, ``"keys"``, ...), or
+        None if the link has none by that name."""
+        return next((c for c in self.channels if c.name == name), None)
 
     def set_mode(self, mode: str) -> ShareLink:
         """Switch the link to ``"watch"`` or ``"play"``; viewers already on

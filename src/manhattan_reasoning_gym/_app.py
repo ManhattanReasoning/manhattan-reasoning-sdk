@@ -539,9 +539,12 @@ class App:
         ``.ends_at``, ``.set_mode()``, ``.revoke()``).
 
         Anyone with ``link.url`` can open it in a browser, with no account.
-        The link shares the design's channels, which the server finds on
-        the board: today its live view and keyboard (an ``mrw_vga_adapter``
-        at byte 0x300, as for ``show()``); ``link.channels`` lists them.
+        The link shares the design's channels. Today the server finds them
+        itself: a design with the live-view adapter (an ``mrw_vga_adapter``
+        at byte 0x300, as for ``show()``) shares a ``region`` "screen" (view
+        ``image``) and an ``input`` "keys" (view ``keys``).
+        ``link.channels`` lists them and ``link.channel("screen")`` finds
+        one by name.
         ``mode="play"`` also sends viewers' input (keys) to the design;
         ``"watch"`` (the default for a new link) doesn't. A session has at
         most one link: if it already has one, that link is returned,
@@ -558,7 +561,8 @@ class App:
         ran, so calls in flight just take a little longer.
 
         Raises ``ShareError`` (``.code``: ``no_channels``,
-        ``session_not_found``, ``board_unavailable``, ...) or
+        ``session_not_found``, ``board_unavailable``,
+        ``share_unavailable``, ...) or
         ``ShareUnsupported`` for a server without share links.
         """
         if mode is not None:

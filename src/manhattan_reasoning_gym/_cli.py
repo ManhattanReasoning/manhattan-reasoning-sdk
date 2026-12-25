@@ -468,7 +468,8 @@ def cmd_run(args: argparse.Namespace) -> None:
                 print(f"[{app.name}] live view stopped: {viewer.error}", flush=True)
     if link is not None:
         print(
-            f"[{app.name}] still shared at {link.url} until you run "
+            f"[{app.name}] still shared at {link.url or 'the link above'} "
+            "until you run "
             "'mrg reset' or the session reaches its time limit",
             flush=True,
         )
@@ -501,7 +502,14 @@ def _who(mode: str) -> str:
 def _print_share(link: _share.ShareLink, *, created: bool = False) -> None:
     head = "share link created" if created else "share link"
     print(f"{head} ({link.mode}: {_who(link.mode)}):")
-    print(f"\n  {_c(link.url, _BOLD)}\n")
+    if link.url:
+        print(f"\n  {_c(link.url, _BOLD)}\n")
+    else:
+        print(
+            "\n  (the server can't show this link any more: its signing key "
+            "changed.\n   'mrg share --revoke', then 'mrg share', makes a "
+            "new one)\n"
+        )
     shares = _channels_text(link.channels)
     if shares:
         print(f"  {'shares:':<13} {shares}")
@@ -518,19 +526,17 @@ def _print_share(link: _share.ShareLink, *, created: bool = False) -> None:
     ))
 
 
-def _channels_text(channels: list[dict]) -> str:
-    """``live view 160x120, keyboard``: what a link shares, by channel."""
+def _channels_text(channels: list[_share.Channel]) -> str:
+    """``screen (image 160x120), keys (keys)``: what a link shares, one
+    entry per channel, by name and view (or kind, for a channel without a
+    view). Kinds and views the SDK doesn't know are shown as given."""
     words = []
     for ch in channels:
-        kind = ch.get("type")
-        if kind == "framebuffer":
-            size = (f" {ch['width']}x{ch['height']}"
-                    if ch.get("width") and ch.get("height") else "")
-            words.append(f"live view{size}")
-        elif kind == "keys":
-            words.append("keyboard")
-        elif isinstance(kind, str) and kind:
-            words.append(kind)
+        hint = ch.view or ch.kind or ""
+        if ch.view == "image" and ch.get("width") and ch.get("height"):
+            hint += f" {ch['width']}x{ch['height']}"
+        name = ch.name or (f"#{ch.id}" if ch.id is not None else "?")
+        words.append(f"{name} ({hint})" if hint else name)
     return ", ".join(words)
 
 
@@ -552,7 +558,8 @@ def _share_board(app, mode: str | None) -> _share.ShareLink:
         )
     print(f"[{app.name}] ", end="")
     _print_share(link)
-    _open_in_browser(link.url)
+    if link.url:
+        _open_in_browser(link.url)
     print(
         f"[{app.name}] the game stays up for whoever has the link until you "
         "run 'mrg reset' or the session reaches its time limit",

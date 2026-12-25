@@ -1,6 +1,8 @@
 """Share links: App.share(), ShareLink, `mrg share` and `mrg run --view
 --share`, against a mock server that speaks the owner endpoints
-(POST/GET/PATCH/DELETE /sessions/{id}/share) over real HTTP."""
+(POST/GET/PATCH/DELETE /sessions/{id}/share) of share-link contract v3 over
+real HTTP. The mock's channels are the contract's phase 1 descriptors
+(data/share_v3/), plus channels of a kind and a view this SDK doesn't know."""
 
 from __future__ import annotations
 
@@ -9,6 +11,7 @@ import json
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +20,20 @@ from manhattan_reasoning_gym import _app as _app_mod
 from manhattan_reasoning_gym import _cli, _share
 
 SESSION = "a" * 32
+PHASE1 = json.loads(
+    (Path(__file__).parent / "data" / "share_v3" / "phase1_descriptors.json")
+    .read_text()
+)
+#: A later server may send kinds and views this SDK has never heard of.
+FUTURE = [
+    {"id": 2, "name": "sound", "kind": "fifo", "view": "audio",
+     "direction": "out", "word_bytes": 4, "rate": 48000, "channels": 1,
+     "sample": "s16le"},
+    {"id": 3, "name": "glow", "kind": "hologram", "view": "sparkle",
+     "sharing": "turns", "colour": "teal"},
+    {"id": 4, "name": "raw", "kind": "region", "view": None,
+     "bytes": 64, "page_bytes": 64, "pages": 1},
+]
 URL_BASE = "https://app.example.test/#/play/"
 
 
@@ -24,8 +41,10 @@ class MockServer:
     """The share-link owner endpoints, in memory.
 
     ``sessions`` are the live sessions the key holds;
-    ``framebuffer=False`` makes it answer 422 no_channels; ``supported=False`` makes the
-    routes not exist (a server from before share links).
+    ``framebuffer=False`` (no preset detected) makes it answer 422
+    no_channels; ``share_off`` answers 503 share_unavailable;
+    ``supported=False`` makes the routes not exist (a server from before
+    share links).
     """
 
     def __init__(self):
@@ -34,6 +53,7 @@ class MockServer:
         self.framebuffer = True
         self.supported = True
         self.unavailable = False
+        self.share_off = False
         self.calls: list[tuple[str, str, dict | None]] = []
         mock = self
 
@@ -102,19 +122,17 @@ class MockServer:
         if not self.framebuffer:
             return send(422, {"detail": {"error": "no_channels",
                                          "message": "Nothing to share."}})
+        if self.share_off:
+            return send(503, {"detail": {"error": "share_unavailable",
+                                         "message": "Sharing is not set up."}})
         if self.unavailable:
             return send(503, {"detail": {"error": "board_unavailable",
                                          "message": "Board unavailable."}})
         self.link = {
             "url": URL_BASE + "t" * 22, "token": "t" * 22,
             "mode": (body or {}).get("mode", "watch"),
-            "channels": [
-                {"id": 0, "type": "framebuffer", "sharing": "broadcast",
-                 "width": 160, "height": 120, "format": "rgb332",
-                 "page_bytes": 1024, "pages": 19},
-                {"id": 1, "type": "keys", "sharing": "broadcast"},
-                {"id": 2, "type": "hologram", "sharing": "turns"},
-            ],
+            "channels": PHASE1 + FUTURE,
+            "channels_from": "detected",
             "created_at": "2026-12-16T18:00:00Z",
             "ends_at": "2026-12-16T20:00:00Z",
             "viewers": 0, "max_viewers": 50,
@@ -174,10 +192,43 @@ def test_share_makes_a_watch_link(server, make_app):
     assert link.mode == "watch"
     assert link.ends_at is not None and link.ends_at.year == 2026
     assert link.max_viewers == 50
-    assert [c["type"] for c in link.channels] == ["framebuffer", "keys", "hologram"]
-    assert link.channel("framebuffer")["width"] == 160
-    assert link.channel("text") is None
+    assert link.channels_from == "detected"
+    assert [c.name for c in link.channels] == ["screen", "keys", "sound", "glow", "raw"]
     assert posts(server) == [("POST", f"/sessions/{SESSION}/share", {"mode": "watch"})]
+
+
+def test_channels_are_the_v3_descriptors(server, make_app):
+    link = make_app(server).share()
+    screen, keys = link.channel("screen"), link.channel("keys")
+    assert (screen.id, screen.kind, screen.view) == (0, "region", "image")
+    assert (screen["width"], screen["height"], screen["format"]) == (160, 120, "rgb332")
+    assert (screen["bytes"], screen.get("pages")) == (19200, 19)
+    assert screen.sharing is None
+    assert (keys.id, keys.kind, keys.view, keys.sharing) == (
+        1, "input", "keys", "broadcast")
+    assert [f["name"] for f in keys["fields"]] == ["key", "down"]
+    # The raw descriptor is kept whole, exactly as the server sent it.
+    assert [c.raw for c in link.channels] == PHASE1 + FUTURE
+    assert link.channel("nope") is None
+    # By name only: v2.2's lookup by type is gone.
+    assert link.channel("framebuffer") is None
+
+
+def test_unknown_kinds_and_views_are_kept_as_given(server, make_app):
+    link = make_app(server).share()
+    glow, raw = link.channel("glow"), link.channel("raw")
+    assert (glow.kind, glow.view, glow.sharing, glow["colour"]) == (
+        "hologram", "sparkle", "turns", "teal")
+    assert (raw.kind, raw.view) == ("region", None)
+    assert link.channel("sound").get("rate") == 48000
+
+
+def test_a_link_whose_url_the_server_cannot_rebuild(server, make_app):
+    app = make_app(server)
+    app.share()
+    server.link = {**server.link, "url": None, "token": None}
+    link = app.share_link()
+    assert link.url is None and link.token is None
 
 
 def test_share_play_and_set_mode(server, make_app):
@@ -225,6 +276,8 @@ def test_bad_mode_is_refused_before_any_request(server, make_app):
         (lambda s: s.sessions.clear(), "session_not_found", "mrg status"),
         (lambda s: setattr(s, "unavailable", True),
          "board_unavailable", "Try again"),
+        (lambda s: setattr(s, "share_off", True),
+         "share_unavailable", "isn't available on this server"),
     ],
 )
 def test_refusals_say_what_to_do(server, make_app, setup, code, words):
@@ -282,8 +335,9 @@ def test_mrg_share_creates_switches_and_revokes(server, one_session, capsys):
     out = capsys.readouterr().out
     assert "share link created (watch: anyone with the link can watch)" in out
     assert URL_BASE in out and "mrg reset" in out and "0 of 50" in out
-    # unknown channel types are named, not dropped or crashed on
-    assert "live view 160x120, keyboard, hologram" in out
+    # every channel by name and view; unknown kinds and views as given
+    assert ("shares:       screen (image 160x120), keys (keys), sound (audio), "
+            "glow (sparkle), raw (region)") in out
 
     _cli.cmd_share(_share_args(server, mode="play"))
     out = capsys.readouterr().out
