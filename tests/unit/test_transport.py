@@ -16,7 +16,7 @@ import websockets.sync.server
 
 import manhattan_reasoning_gym as mrg
 from manhattan_reasoning_gym import _app as _app_mod
-from manhattan_reasoning_gym import _transport
+from manhattan_reasoning_gym import _transport, _wire
 from manhattan_reasoning_gym._client import _ws_url
 
 # -- resolve_transport ---------------------------------------------------------
@@ -121,7 +121,9 @@ class _Server:
       _default_reply answers.
     - reject_status: refuse the handshake with this HTTP status.
     - close_with: on the next request, close with (code, reason) instead of
-      replying.
+      replying (for 4412 this is the server's drain: the request is dropped
+      unanswered, so it never ran). close_times: only that many times, then
+      reply again (None: every time).
     - close_after_reply: close normally right after replying.
     - delay: seconds to wait before replying.
     - stall: a threading.Event; while it is clear, requests get no reply
@@ -136,6 +138,7 @@ class _Server:
         self.replies: list = []
         self.reject_status: int | None = None
         self.close_with: tuple[int, str] | None = None
+        self.close_times: int | None = None
         self.close_after_reply = False
         self.delay = 0.0
         self.stall: threading.Event | None = None
@@ -163,7 +166,9 @@ class _Server:
         try:
             for message in ws:
                 self.requests.append(message)
-                if self.close_with is not None:
+                if self.close_with is not None and self.close_times != 0:
+                    if self.close_times is not None:
+                        self.close_times -= 1
                     ws.close(*self.close_with)
                     return
                 if self.stall is not None and not self.stall.is_set():
@@ -520,6 +525,96 @@ def test_session_ended_while_idle_is_not_reconnected(server, transports):
         t.write(0x0, [2])
     assert len(server.paths) == 1  # did not reconnect
     assert t._conn is None
+
+
+def test_moved_while_idle_reconnects_by_itself(server, transports):
+    # A share link was made (or ended): the server closes the owner's socket
+    # with 4412 and the next call simply reconnects.
+    t = transports(server)
+    t.write(0x0, [1])
+    for ws in list(server.sockets):
+        ws.close(4412, "moved: reconnect")
+    assert _wait_until(lambda: server.ended == 1)
+    t.write(0x0, [2])
+    assert len(server.paths) == 2
+    assert len(server.requests) == 2  # nothing was sent twice
+
+
+def _read(address: int, count: int = 1) -> bytes:
+    return _wire.WishboneRequest(
+        op=_wire.WishboneOp.READ, address=address, count=count
+    ).to_bytes()
+
+
+def test_moved_during_a_call_is_resent_transparently(server, transports):
+    # 4412 arrives with the request unanswered: the server drained the
+    # socket first, so it never ran, and it is re-sent on the new socket.
+    t = transports(server)
+    server.close_with, server.close_times = (4412, "moved: reconnect"), 1
+    assert t.read(0x40, 2) == [0x40, 0x44]
+    t.write(0x0, [1])
+    assert len(server.paths) == 2
+    assert len(server.requests) == 3  # the read twice (dropped, re-sent), the write
+
+
+def test_moved_during_a_pipelined_read_resends_in_order(server, transports):
+    t = transports(server)
+    server.close_with, server.close_times = (4412, "moved: reconnect"), 2
+    payloads = [_read(0x100 * i) for i in range(8)]
+    replies = list(t.iter_many(payloads, depth=4))
+    got = [_wire.WishboneResponse.from_bytes(r).data[0] for r in replies]
+    assert got == [0x100 * i for i in range(8)]
+    assert len(server.paths) == 3
+
+
+def test_a_call_and_a_pipelined_read_both_survive_a_move(server, transports):
+    t = transports(server)
+    pipe = t.iter_many((_read(0x1000 + 4 * i) for i in range(20)), depth=3)
+    first = next(pipe)
+    server.close_with, server.close_times = (4412, "moved: reconnect"), 1
+    assert t.read(0x2000) == [0x2000]  # its reply comes after the pipeline's
+    rest = [first] + list(pipe)
+    got = [_wire.WishboneResponse.from_bytes(r).data[0] for r in rest]
+    assert got == [0x1000 + 4 * i for i in range(20)]
+    assert len(server.paths) == 2
+
+
+def test_moving_over_and_over_gives_up(server, transports):
+    t = transports(server)
+    server.close_with = (4412, "moved: reconnect")
+    with pytest.raises(ConnectionError, match="giving up"):
+        t.read(0x0)
+    assert len(server.paths) == _transport._MAX_MOVES + 1
+
+
+def test_4409_is_not_a_move(server, transports):
+    # On the owner's stream 4409 means "in use": not a move, no re-send.
+    t = transports(server)
+    server.close_with, server.close_times = (4409, "FPGA is busy"), 1
+    with pytest.raises(ConnectionError, match="in use by another connection"):
+        t.read(0x0)
+    assert len(server.requests) == 1 and len(server.paths) == 1
+
+
+def test_4205_is_not_a_move(server, transports):
+    # 4205 is the share viewers' "channels changed" code. It should never
+    # reach the owner's stream; if a misrouted server sends it anyway, it is
+    # an ordinary lost connection: no re-send, no reconnect behind the call.
+    t = transports(server)
+    server.close_with, server.close_times = (4205, "changed: reconnect now"), 1
+    with pytest.raises(ConnectionError, match="may or may not have run"):
+        t.read(0x0)
+    assert len(server.requests) == 1 and len(server.paths) == 1
+
+
+def test_board_unavailable_during_a_call_may_have_run(server, transports):
+    # 4503: a forwarded request stalled, so it may or may not have run; the
+    # call fails and is not re-sent.
+    t = transports(server)
+    server.close_with = (4503, "board unavailable")
+    with pytest.raises(ConnectionError, match="may or may not have run"):
+        t.write(0x0, [1])
+    assert len(server.requests) == 1
 
 
 def test_threads_sharing_a_transport_get_their_own_replies(server, transports):

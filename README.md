@@ -30,11 +30,11 @@ For local synth/PnR and sandboxing, pull the pinned toolchain image once (the
 SDK runs it for you — you never install yosys/nextpnr/LiteX):
 
 ```bash
-docker pull ghcr.io/manhattanreasoning/mrg-sandbox@sha256:41ca742a2bf586ad49f4c65b6a095e9f99e7838dca998e599cae86d2fa281b68
+docker pull ghcr.io/manhattanreasoning/mrg-sandbox@sha256:e770cd82360adcce2a3a9f1dd8a886be43191f86d92e95d90c5bc518815ffdb3
 ```
 
 Each SDK release pins the image by digest: the same one the cloud build runs
-(mrg-sandbox commit `d412e969a43e`), so a local build can't drift from the
+(mrg-sandbox commit `e82c39351876`), so a local build can't drift from the
 cloud's toolchain when the image's `latest` tag moves. Since 0.8.0 that image
 builds the board platform the service runs: a control plane with no CPU,
 where the network stack and an Etherbone bridge are gateware. Your design,
@@ -290,6 +290,64 @@ page-by-page reads, at a few frames per second. `mode="full"` reads every
 page every time. `app.read_fifo(addr, n)` reads one register `n` times, for
 a FIFO pop port: with the bulk-read ops that is one request of any length.
 `app.firmware_info().link_mbps` reports the board's Ethernet speed.
+
+### Share your game: `mrg share` / `mrg run --view --share`
+
+The live view above only works on your own machine. A share link is a public
+page: anyone who has the URL can use your design's live view and keyboard in
+their browser, with no account and nothing running on your laptop. The service
+reads the frames from your board itself and sends them to every viewer.
+
+```bash
+mrg run examples/doom/client_sdk.py --view --share   # share instead of a local view
+mrg share                  # make a link for the session you hold (or show its link)
+mrg share --play           # viewers' keys reach the design too; all of them share one keyboard
+mrg share --watch          # back to watching only
+mrg share --revoke         # end the link; the session goes on
+```
+
+In Python:
+
+```python
+link = app.share()          # or app.share("play")
+print(link.url, link.mode, link.ends_at)
+screen = link.channel("screen")   # a Channel: .id, .name, .kind, .view, .raw
+print(screen.kind, screen.view, screen["width"], screen["height"])
+link.set_mode("play")
+link.revoke()
+app.share_link()            # the session's link, or None
+```
+
+- A new link lets people watch. With `play` (`--play`, `--share-mode play`)
+  their keys go to the design's virtual keyboard, as on the local view.
+- A link belongs to one session and ends with it: when you run `mrg reset`,
+  when the session reaches its time limit (`link.ends_at`, also printed), or
+  when you revoke it. Viewers keep an idle session alive, but never past
+  that limit.
+- Anyone with the link can watch, so only send it to people you want
+  watching.
+- `mrg run --view --share` makes the link as soon as the board is up, before
+  your entrypoint runs, and opens it in your browser (`$MRG_NO_BROWSER=1`:
+  print only). It opens no local view. The board stays yours after the
+  script ends, as with `--view`.
+- Your own connection keeps working while the link is open: the service
+  relays your script's `read`/`write`/`frames()` next to the share page, at
+  full speed and ahead of it. Making or ending a link moves that connection
+  (the server answers what it already passed to the board, then closes it
+  with 4412). The SDK reconnects and re-sends whatever was still unanswered,
+  which never ran, so your calls, `frames()` and the live view just carry
+  on.
+- A link shares the design's **channels**. Each has a name, a **kind** (how
+  the service talks to the board: `region`, a block of memory read over and
+  over; `fifo`, words drained from or pushed to a port; `input`, viewer
+  values written to registers) and a **view** (how the page shows it, such as
+  `image` or `keys`). Today the service finds the channels itself: a design
+  with the live view's adapter (an `mrw_vga_adapter` at byte 0x300) shares a
+  region "screen" (view `image`) and an input "keys" (view `keys`).
+  `link.channels` lists them (`link.channels_from` says where they came
+  from), and kinds or views this SDK doesn't know yet are kept as the server
+  sent them. A design with nothing to share gets `no_channels` ("this design
+  has nothing to share").
 
 ### Board peripherals
 
@@ -605,7 +663,7 @@ the variable.
 | `MRG_BUILD_TIMEOUT` | Seconds the gateware stage of a local build may take (`App(build_timeout=...)`, `--build-timeout`) | no limit |
 | `MRG_REBUILD` | `1` always builds locally, even when the last build in the build folder has the same inputs (`App(rebuild=...)`, `--rebuild`) | off: reuse it |
 | `MRG_BUILD_MAX_MEMORY_MB` | Place-and-route memory ceiling of a local build, in MB | 26624 (the cloud's), capped at Docker's memory |
-| `MRG_NO_BROWSER` | `1`: `app.show()` / `mrg run --view` print the viewer's link instead of opening a browser | open one |
+| `MRG_NO_BROWSER` | `1`: `app.show()`, `mrg run --view` and `mrg run --view --share` print the link instead of opening a browser | open one |
 | `MRG_WORKSPACE` | Folder a sandboxed agent shares with the trusted broker (`mrg.Sandbox`, `promote(workspace=...)`) | `/work` |
 
 ## CLI reference
@@ -627,6 +685,11 @@ mrg run   <file.py> --peripheral NAME       # a board with this peripheral (repe
 mrg run   <file.py> --flash-image FILE      # write FILE (<= 15 MiB) to the board's flash at 0x100000
 mrg run   <file.py> --view [--view-mode dirty|full]
                                             # live framebuffer view in your browser
+mrg run   <file.py> --view --share [--share-mode watch|play]
+                                            # a public share link instead, made as
+                                            # soon as the board is up
+mrg share [--play | --watch | --revoke] [--session ID] [--json]
+                                            # public link to your session's live view and keys
 mrg peripherals [--json]                    # peripherals you can ask for, with pins
 mrg status [SESSION | --session ID] [--json]
 mrg jobs [--status queued|running|complete|failed|cancelled]

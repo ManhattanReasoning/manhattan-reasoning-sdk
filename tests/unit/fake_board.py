@@ -42,6 +42,8 @@ class FakeBoard:
         self.requests: list[bytes] = []
         self.max_in_flight = 0
         self.lock = threading.Lock()
+        self.sockets: list = []                     # every connection, in order
+        self._moving: set = set()                   # connections to move (4412)
         # A relay that pipelines says how deep in its handshake (the server's
         # X-MRG-Stream-Pipeline); None: an older relay that says nothing.
         self.relay_pipeline = relay_pipeline
@@ -157,12 +159,33 @@ class FakeBoard:
 
     # -- the relay ----------------------------------------------------------------
 
+    def move(self, reason="moved: reconnect", timeout=2.0) -> None:
+        """Move every open connection, as the server does when a share link
+        is made or ends: drain (answer each request already being handled,
+        handle nothing more), then close with 4412. Requests received but
+        not handled are dropped unanswered: they never ran."""
+        self._move_reason = reason
+        open_now = [ws for ws in self.sockets if ws.state.name == "OPEN"]
+        self._moving.update(open_now)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and any(
+            ws.state.name == "OPEN" for ws in open_now
+        ):
+            time.sleep(0.005)
+
     def _handle(self, ws) -> None:
+        self.sockets.append(ws)
         pending: list[bytes] = []
         while True:
             try:
+                if ws in self._moving:
+                    ws.close(4412, self._move_reason)
+                    return
                 if not pending:
-                    pending.append(ws.recv())
+                    try:
+                        pending.append(ws.recv(timeout=0.005))
+                    except TimeoutError:
+                        continue
                 time.sleep(self.reply_delay)
                 # Everything else that has arrived: the requests the client
                 # has in flight beyond this one.

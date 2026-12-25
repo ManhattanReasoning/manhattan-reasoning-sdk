@@ -15,7 +15,7 @@ from pathlib import Path
 
 import requests
 
-from . import _client, _credentials, _transport
+from . import _client, _credentials, _share, _transport
 
 # ── terminal colour helpers ──────────────────────────────────────────────────
 
@@ -411,6 +411,14 @@ def cmd_run(args: argparse.Namespace) -> None:
     if not app._entrypoint:
         sys.exit("error: no @app.local_entrypoint() found in file")
 
+    # Checked before anything is built.
+    share = getattr(args, "share", False)
+    if share and not getattr(args, "view", False):
+        sys.exit(
+            "error: --share goes with --view: "
+            f"mrg run {args.file} --view --share"
+        )
+
     wanted = getattr(args, "session", None)
     if wanted is not None or args.no_program:
         # Reconnect to a session you hold instead of building.
@@ -431,8 +439,14 @@ def cmd_run(args: argparse.Namespace) -> None:
                 raise
             sys.exit(message)
 
+    link = None
+    if share:
+        # The board is up: share it now, before the entrypoint runs (which
+        # may never return). The script's own connection is relayed next to
+        # the share page, so it keeps working; no local viewer is opened.
+        link = _share_board(app, getattr(args, "share_mode", None))
     viewer = None
-    if getattr(args, "view", False):
+    if getattr(args, "view", False) and not share:
         try:
             viewer = app.show(mode=args.view_mode)
         except (LookupError, RuntimeError, ConnectionError) as exc:
@@ -452,6 +466,124 @@ def cmd_run(args: argparse.Namespace) -> None:
             viewer.close()
             if viewer.error:
                 print(f"[{app.name}] live view stopped: {viewer.error}", flush=True)
+    if link is not None:
+        print(
+            f"[{app.name}] still shared at {link.url} until you run "
+            "'mrg reset' or the session reaches its time limit",
+            flush=True,
+        )
+
+
+def _open_in_browser(url: str) -> None:
+    """Open ``url`` unless $MRG_NO_BROWSER is set or there is no browser."""
+    if os.environ.get("MRG_NO_BROWSER", "") not in ("", "0"):
+        return
+    if not _can_open_browser():
+        return
+    import webbrowser
+
+    with contextlib.suppress(Exception):
+        webbrowser.open(url)
+
+
+def _when(value: datetime | None) -> str:
+    if value is None:
+        return "when the session ends"
+    return value.astimezone().strftime("%Y-%m-%d %H:%M %Z").strip()
+
+
+def _who(mode: str) -> str:
+    if mode == "play":
+        return "anyone with the link can watch and play"
+    return "anyone with the link can watch"
+
+
+def _print_share(link: _share.ShareLink, *, created: bool = False) -> None:
+    head = "share link created" if created else "share link"
+    print(f"{head} ({link.mode}: {_who(link.mode)}):")
+    print(f"\n  {_c(link.url, _BOLD)}\n")
+    shares = _channels_text(link.channels)
+    if shares:
+        print(f"  {'shares:':<13} {shares}")
+    print(
+        f"  {'lasts until:':<13} {_when(link.ends_at)} "
+        "(the session's limit; 'mrg reset' ends it sooner)"
+    )
+    seats = f" of {link.max_viewers}" if link.max_viewers else ""
+    print(f"  {'watching:':<13} {link.viewers}{seats}")
+    other = "--watch" if link.mode == "play" else "--play"
+    print(_c(
+        f"  'mrg share {other}' switches it, 'mrg share --revoke' ends it",
+        _DIM,
+    ))
+
+
+def _channels_text(channels: list[_share.Channel]) -> str:
+    """``screen (image 160x120), keys (keys)``: what a link shares, one
+    entry per channel, by name and view (or kind, for a channel without a
+    view). Kinds and views the SDK doesn't know are shown as given."""
+    words = []
+    for ch in channels:
+        hint = ch.view or ch.kind or ""
+        if ch.view == "image" and ch.get("width") and ch.get("height"):
+            hint += f" {ch['width']}x{ch['height']}"
+        name = ch.name or (f"#{ch.id}" if ch.id is not None else "?")
+        words.append(f"{name} ({hint})" if hint else name)
+    return ", ".join(words)
+
+
+def _share_board(app, mode: str | None) -> _share.ShareLink:
+    """``mrg run --view --share``: make the link, print and open it."""
+    try:
+        link = app.share(mode)
+    except _share.ShareError as exc:
+        sys.exit(
+            f"error: --share: {exc}\n"
+            "  the board stays reserved: 'mrg share' tries again, "
+            "'mrg reset' frees it"
+        )
+    except requests.RequestException as exc:
+        sys.exit(
+            f"error: --share: could not reach the server ({exc})\n"
+            "  the board stays reserved: 'mrg share' tries again, "
+            "'mrg reset' frees it"
+        )
+    print(f"[{app.name}] ", end="")
+    _print_share(link)
+    _open_in_browser(link.url)
+    print(
+        f"[{app.name}] the game stays up for whoever has the link until you "
+        "run 'mrg reset' or the session reaches its time limit",
+        flush=True,
+    )
+    return link
+
+
+def cmd_share(args: argparse.Namespace) -> None:
+    api_key, api_url = _creds(args)
+    session = _resolve_session(getattr(args, "session", None), api_key, api_url)
+    try:
+        if args.revoke:
+            if _share.revoke(session, api_key, api_url):
+                print("share link revoked: the page no longer works, and "
+                      "everyone watching was disconnected")
+            else:
+                print("this session has no share link")
+            return
+        data, created = _share.create(session, args.mode or "watch", api_key, api_url)
+        if not created and args.mode and data.get("mode") != args.mode:
+            data = _share.set_mode(session, args.mode, api_key, api_url)
+    except _share.ShareError as exc:
+        sys.exit(f"error: {exc}")
+    except requests.RequestException as exc:
+        sys.exit(f"error: could not reach the server ({exc})")
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return
+    _print_share(
+        _share.ShareLink.from_json(data, session, api_key, api_url),
+        created=created,
+    )
 
 
 #: A line of advice after the server's message, for refusals it helps with.
@@ -1385,6 +1517,16 @@ def main() -> None:
                        dest="view_mode",
                        help="--view: read only the pages that changed (dirty, "
                             "the default) or every page each frame (full)")
+    run_p.add_argument("--share", action="store_true",
+                       help="with --view: instead of a local view, make a "
+                            "public share link as soon as the board is up, "
+                            "print it and open it ($MRG_NO_BROWSER=1: print "
+                            "only). Anyone with the link can watch; the game "
+                            "stays up until 'mrg reset' or the session limit")
+    run_p.add_argument("--share-mode", choices=_share.MODES, default=None,
+                       dest="share_mode",
+                       help="--share: watch (the default for a new link) or "
+                            "play (viewers' keys reach the design)")
     run_p.add_argument("--flash-image", dest="flash_image", default=None,
                        metavar="FILE",
                        help="write FILE (at most 15 MiB) to the board's SPI "
@@ -1521,6 +1663,32 @@ def main() -> None:
     res_p.add_argument("legacy_board", nargs="?", default=None, metavar="SESSION",
                        help="same as --session")
 
+    # share [--play | --watch | --revoke]
+    share_p = sub.add_parser(
+        "share", parents=[common, session_opt],
+        help="make (or show) a public link where anyone can watch, or play, "
+             "your session's live view and keyboard in a browser",
+        description="Make a share link for your session's live view and "
+                    "keyboard (an mrw_vga_adapter), or show the one it "
+                    "has. Anyone with the link can watch it in a browser, "
+                    "no account needed. "
+                    "The link ends with the session ('mrg reset' or its "
+                    "time limit), or with --revoke.",
+    )
+    share_mode = share_p.add_mutually_exclusive_group()
+    share_mode.add_argument("--play", action="store_const", const="play",
+                            dest="mode", default=None,
+                            help="let viewers play: their keys reach the "
+                                 "design's virtual keyboard")
+    share_mode.add_argument("--watch", action="store_const", const="watch",
+                            dest="mode",
+                            help="viewers only watch (the default for a new "
+                                 "link)")
+    share_mode.add_argument("--revoke", action="store_true",
+                            help="end the link; the session goes on")
+    share_p.add_argument("--json", action="store_true",
+                         help="print the raw orchestrator response as JSON")
+
     def _int0(s: str) -> int:
         return int(s, 0)
 
@@ -1576,6 +1744,7 @@ def main() -> None:
         "logs":   cmd_logs,
         "cancel": cmd_cancel,
         "reset":  cmd_reset,
+        "share":  cmd_share,
         "read":   cmd_read,
         "write":  cmd_write,
         "synth":  cmd_synth,

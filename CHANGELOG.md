@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### Added
+- Share links. `mrg share` (or `app.share()`) makes a public link to your
+  session's live view and keyboard: anyone with the URL watches in a browser, with
+  no account and nothing running on your machine. `--play`
+  (`app.share("play")`) lets viewers' keys reach the design's virtual
+  keyboard, `--watch` switches back, `--revoke` (`link.revoke()`) ends the
+  link. A link ends with its session (`mrg reset` or the session's time
+  limit, `link.ends_at`). `app.share_link()` returns the session's link, or
+  None. `link.channels` lists what the link shares as `Channel`s, each
+  with an `id`, a `name`, a `kind` (`region`: memory read over and over;
+  `fifo`: words drained from or pushed to a port; `input`: viewer values
+  written to registers) and a `view`, a hint for the page (`image`,
+  `keys`, ...); `.raw` holds the server's whole descriptor, and kinds and
+  views this SDK doesn't know are kept as given. `link.channel(name)` finds
+  one: a design with the live view's adapter shares region "screen" (view
+  `image`) and input "keys" (view `keys`). `link.channels_from` says where
+  the channels came from (`detected`, `build` or `request`).
+  `mrg run ... --view --share [--share-mode play]` makes the link as soon
+  as the board is up, instead of opening a local view, prints it and opens
+  it (`$MRG_NO_BROWSER` prints only). Clear errors when the design has
+  nothing to share (`no_channels`) and from a server without share links
+  (`ShareUnsupported`).
+- The WebSocket transport handles a moved connection (close code 4412,
+  sent when a share link is made or ends; your connection is then relayed
+  next to the share page, or goes straight to the board again). The server
+  answers every request it forwarded before closing, so the transport
+  reconnects and re-sends the unanswered ones, pipelined reads included:
+  `read`/`write`, `frames()` and the live view carry on. A board that stops
+  answering (4503) still fails the call ("may or may not have run").
+- SystemVerilog designs can set parameters on the ECP5 primitives they
+  instantiate (for example `DP16KD #(.DATA_WIDTH_A(9))`), lifting the 0.8.1
+  limitation.
+
+### Fixed
+- The pinned build image is now mrg-sandbox `e82c39351876` (Yosys 0.72,
+  nextpnr 0.11.1), the one the cloud build runs. The previous Yosys built the
+  wrong circuit, with no warning, for a 2- to 4-bit signed value compared
+  with a negative constant (`<`, `<=`, `>`, `>=`): the result came out
+  constant. Rebuild any design that does this. Large builds are also much
+  faster (place and route especially).
+
 ## 0.8.1 (2026-12-21)
 
 ### Added

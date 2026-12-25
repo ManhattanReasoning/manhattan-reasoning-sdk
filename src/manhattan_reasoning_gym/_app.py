@@ -19,6 +19,7 @@ from . import (
     _docker,
     _flash_image,
     _progress,
+    _share,
     _transport,
     _vga,
     _wire,
@@ -529,6 +530,64 @@ class App:
         return Viewer(
             self, layout, mode=mode, depth=depth, port=port,
             open_browser=open_browser, scale=scale,
+        )
+
+    def share(self, mode: str | None = None) -> _share.ShareLink:
+        """Make a public link to this session's live view and keyboard.
+
+        Returns a ``ShareLink`` (``.url``, ``.mode``, ``.channels``,
+        ``.ends_at``, ``.set_mode()``, ``.revoke()``).
+
+        Anyone with ``link.url`` can open it in a browser, with no account.
+        The link shares the design's channels. Today the server finds them
+        itself: a design with the live-view adapter (an ``mrw_vga_adapter``
+        at byte 0x300, as for ``show()``) shares a ``region`` "screen" (view
+        ``image``) and an ``input`` "keys" (view ``keys``).
+        ``link.channels`` lists them and ``link.channel("screen")`` finds
+        one by name.
+        ``mode="play"`` also sends viewers' input (keys) to the design;
+        ``"watch"`` (the default for a new link) doesn't. A session has at
+        most one link: if it already has one, that link is returned,
+        switched to ``mode`` when you give one.
+        The link lasts until the session ends (``mrg reset``, ``release()``,
+        or the session's time limit, ``link.ends_at``) or until revoked.
+
+        Your own connection keeps working while the link is open: the
+        server relays it alongside the share page, with priority, so
+        ``read``/``write``/``frames()``/``show()`` go on at full speed.
+        Making or ending a link moves that connection (the server answers
+        what it already sent to the board, then closes it with 4412); the
+        SDK reconnects and re-sends anything still unanswered, which never
+        ran, so calls in flight just take a little longer.
+
+        Raises ``ShareError`` (``.code``: ``no_channels``,
+        ``session_not_found``, ``board_unavailable``,
+        ``share_unavailable``, ...) or
+        ``ShareUnsupported`` for a server without share links.
+        """
+        if mode is not None:
+            _share._check_mode(mode)
+        self._ensure_programmed()
+        data, created = _share.create(
+            self.session_id, mode or "watch", self.api_key, self.api_url
+        )
+        link = self._share_link(data)
+        if not created and mode is not None and link.mode != mode:
+            link.set_mode(mode)
+        return link
+
+    def share_link(self) -> _share.ShareLink | None:
+        """This session's share link, or None if it has none (``share()``
+        makes one). Raises ``ShareUnsupported`` for a server without share
+        links."""
+        if self.session_id is None:
+            return None
+        data = _share.get(self.session_id, self.api_key, self.api_url)
+        return None if data is None else self._share_link(data)
+
+    def _share_link(self, data: dict) -> _share.ShareLink:
+        return _share.ShareLink.from_json(
+            data, self.session_id, self.api_key, self.api_url
         )
 
     def press_key(
