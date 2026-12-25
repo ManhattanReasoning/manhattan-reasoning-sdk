@@ -2,7 +2,8 @@
 --share`, against a mock server that speaks the owner endpoints
 (POST/GET/PATCH/DELETE /sessions/{id}/share) of share-link contract v3 over
 real HTTP. The mock's channels are the contract's phase 1 descriptors
-(data/share_v3/), plus channels of a kind and a view this SDK doesn't know."""
+(data/share_v3/contract_examples.json, shared with the server), plus
+channels of a kind and a view this SDK doesn't know."""
 
 from __future__ import annotations
 
@@ -20,10 +21,12 @@ from manhattan_reasoning_gym import _app as _app_mod
 from manhattan_reasoning_gym import _cli, _share
 
 SESSION = "a" * 32
-PHASE1 = json.loads(
-    (Path(__file__).parent / "data" / "share_v3" / "phase1_descriptors.json")
+#: The contract's examples, copied verbatim from the server's tests.
+CONTRACT = json.loads(
+    (Path(__file__).parent / "data" / "share_v3" / "contract_examples.json")
     .read_text()
 )
+PHASE1 = CONTRACT["descriptors"]
 #: A later server may send kinds and views this SDK has never heard of.
 FUTURE = [
     {"id": 2, "name": "sound", "kind": "fifo", "view": "audio",

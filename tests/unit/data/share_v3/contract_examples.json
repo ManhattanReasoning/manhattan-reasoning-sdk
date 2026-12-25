@@ -1,0 +1,14 @@
+{
+  "contract": "docs/reference/share-links.md v3 (frozen at 3e965f0)",
+  "descriptors": [
+    {"id": 0, "name": "screen", "kind": "region", "view": "image",
+     "width": 160, "height": 120, "format": "rgb332",
+     "bytes": 19200, "page_bytes": 1024, "pages": 19},
+    {"id": 1, "name": "keys", "kind": "input", "view": "keys",
+     "sharing": "broadcast",
+     "fields": [{"name": "key", "min": 0, "max": 127, "default": 0, "control": "key"},
+                {"name": "down", "min": 0, "max": 1, "default": 0, "control": "down"}]}
+  ],
+  "input": {"type": "input", "channel": 1, "values": {"key": 65, "down": 1}},
+  "release_all": {"type": "release_all", "channel": 1}
+}
