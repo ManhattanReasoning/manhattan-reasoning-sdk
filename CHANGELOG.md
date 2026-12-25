@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## 0.9.0 (2026-12-25)
 
 ### Added
 - Share links. `mrg share` (or `app.share()`) makes a public link to your
@@ -43,7 +43,7 @@
   constant. Rebuild any design that does this. Large builds are also much
   faster (place and route especially).
 
-## 0.8.1 (2026-12-21)
+## 0.8.1 (2026-12-21, not published: first released in 0.9.0)
 
 ### Added
 - SystemVerilog designs. `App(design="top.sv")` and multi-file bundles with
