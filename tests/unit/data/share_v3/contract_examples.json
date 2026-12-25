@@ -1,5 +1,5 @@
 {
-  "contract": "docs/reference/share-links.md v3 (frozen at 3e965f0)",
+  "contract": "share-link contract v3",
   "descriptors": [
     {"id": 0, "name": "screen", "kind": "region", "view": "image",
      "width": 160, "height": 120, "format": "rgb332",
