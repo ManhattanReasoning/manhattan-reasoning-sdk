@@ -468,8 +468,7 @@ def cmd_run(args: argparse.Namespace) -> None:
                 print(f"[{app.name}] live view stopped: {viewer.error}", flush=True)
     if link is not None:
         print(
-            f"[{app.name}] still shared at {link.url or 'the link above'} "
-            "until you run "
+            f"[{app.name}] still shared at {link.url} until you run "
             "'mrg reset' or the session reaches its time limit",
             flush=True,
         )
@@ -502,14 +501,7 @@ def _who(mode: str) -> str:
 def _print_share(link: _share.ShareLink, *, created: bool = False) -> None:
     head = "share link created" if created else "share link"
     print(f"{head} ({link.mode}: {_who(link.mode)}):")
-    if link.url:
-        print(f"\n  {_c(link.url, _BOLD)}\n")
-    else:
-        print(
-            "\n  (the server can't show this link any more: its signing key "
-            "changed.\n   'mrg share --revoke', then 'mrg share', makes a "
-            "new one)\n"
-        )
+    print(f"\n  {_c(link.url, _BOLD)}\n")
     shares = _channels_text(link.channels)
     if shares:
         print(f"  {'shares:':<13} {shares}")
@@ -558,8 +550,7 @@ def _share_board(app, mode: str | None) -> _share.ShareLink:
         )
     print(f"[{app.name}] ", end="")
     _print_share(link)
-    if link.url:
-        _open_in_browser(link.url)
+    _open_in_browser(link.url)
     print(
         f"[{app.name}] the game stays up for whoever has the link until you "
         "run 'mrg reset' or the session reaches its time limit",

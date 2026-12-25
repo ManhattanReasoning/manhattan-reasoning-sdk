@@ -147,19 +147,18 @@ class ShareLink:
     ``.kind``, ``.view``, and the server's descriptor in ``.raw``);
     ``channel(name)`` finds one. ``channels_from`` says where they came
     from: ``"detected"`` (a preset, such as the live-view adapter),
-    ``"build"`` or ``"request"``. ``url`` and ``token`` are None if the
-    server can no longer rebuild them (its signing secret changed). ``ends_at``
+    ``"build"`` or ``"request"``. ``ends_at``
     is the latest the link can last, the session's own limit (None when the
     server doesn't know it); ``mrg reset`` or releasing the session ends it
     sooner. ``viewers``/``max_viewers`` are as of the last call.
     """
 
-    url: str | None
+    url: str
     mode: str
     session_id: str
     channels: list[Channel] = field(default_factory=list)
     channels_from: str | None = None
-    token: str | None = field(default="", repr=False)
+    token: str = field(default="", repr=False)
     created_at: datetime | None = None
     ends_at: datetime | None = None
     viewers: int = 0
@@ -172,13 +171,13 @@ class ShareLink:
         cls, data: dict, session_id: str, api_key: str, api_url: str,
     ) -> ShareLink:
         return cls(
-            url=data.get("url"),
+            url=data["url"],
             mode=data.get("mode", "watch"),
             session_id=session_id,
             channels=[Channel.from_json(c) for c in data.get("channels") or []
                       if isinstance(c, dict)],
             channels_from=data.get("channels_from"),
-            token=data.get("token"),
+            token=data.get("token", ""),
             created_at=_parse_time(data.get("created_at")),
             ends_at=_parse_time(data.get("ends_at")),
             viewers=int(data.get("viewers") or 0),

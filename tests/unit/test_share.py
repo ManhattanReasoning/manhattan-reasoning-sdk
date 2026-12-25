@@ -226,14 +226,6 @@ def test_unknown_kinds_and_views_are_kept_as_given(server, make_app):
     assert link.channel("sound").get("rate") == 48000
 
 
-def test_a_link_whose_url_the_server_cannot_rebuild(server, make_app):
-    app = make_app(server)
-    app.share()
-    server.link = {**server.link, "url": None, "token": None}
-    link = app.share_link()
-    assert link.url is None and link.token is None
-
-
 def test_share_play_and_set_mode(server, make_app):
     app = make_app(server)
     link = app.share("play")
