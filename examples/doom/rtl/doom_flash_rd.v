@@ -15,7 +15,8 @@
 // Writes are acknowledged and ignored.
 //
 // Cache: direct mapped, 2^LINES_LOG2 lines of 32 bytes. A word is served
-//   * from a valid line (L2 hit): 3 cycles;
+//   * from a valid line (L2 hit): 3 cycles, and each further word of an
+//     incrementing burst (CTI 010, the CPU caches' line refills) 1 cycle;
 //   * from the line being filled, as soon as that word has arrived (so a
 //     miss streams to the CPU at the flash rate, it does not wait for the
 //     whole line);
@@ -37,6 +38,7 @@ module doom_flash_rd #(
     input  wire        wb_stb,          // cyc & stb & selected
     input  wire        wb_we,
     input  wire [21:0] wb_adr,
+    input  wire [2:0]  wb_cti,          // 010: another word of this burst follows
     output reg  [31:0] wb_dat_r,
     output reg         wb_ack,
 
@@ -81,7 +83,7 @@ module doom_flash_rd #(
     wire take = spiflash_rd_valid && filling;
 
     // ---- Lookup --------------------------------------------------------------
-    localparam S_IDLE = 2'd0, S_LOOK = 2'd1, S_ACK = 2'd2;
+    localparam S_IDLE = 2'd0, S_LOOK = 2'd1, S_ACK = 2'd2, S_BURST = 2'd3;
     reg  [1:0]  state;
     reg  [21:0] a_q;
     // The fill state when the read was issued (the edge the tag and data
@@ -101,9 +103,13 @@ module doom_flash_rd #(
     always @(posedge clk)
         if (tag_we) tags[tag_widx] <= tag_wval;
 
+    // In S_LOOK and S_BURST the memories read the word after a_q (the next
+    // word of a burst); otherwise the word on the bus.
+    wire          rd_next = state == S_LOOK || state == S_BURST;
+    wire [21:0]   rd_adr  = rd_next ? a_q + 22'd1 : wb_adr;
     always @(posedge clk) begin
-        dq <= data[wb_adr[LL+2:0]];
-        tq <= tags[wb_adr[LL+2:3]];
+        dq <= data[rd_adr[LL+2:0]];
+        tq <= tags[rd_adr[LL+2:3]];
     end
 
     wire hit_valid = tq[TAGW] && tq[TAGW-1:0] == a_q[21:LL+3] &&
@@ -170,9 +176,18 @@ module doom_flash_rd #(
                     if (wb_we || hit_valid || hit_fill) begin
                         wb_ack   <= 1'b1;
                         wb_dat_r <= dq;
-                        state    <= S_ACK;
                         if (!wb_we && hit_valid) stat_hits <= stat_hits + 32'd1;
                         else if (!wb_we)         stat_stream <= stat_stream + 32'd1;
+                        if (!wb_we && hit_valid) begin
+                            // the memories read a_q + 1 at this edge
+                            a_q   <= a_q + 22'd1;
+                            fw_q  <= fill_words;
+                            ff_q  <= filling;
+                            fl_q  <= fill_line;
+                            state <= S_BURST;
+                        end else begin
+                            state <= S_ACK;
+                        end
                     end else begin
                         state     <= S_IDLE;          // look again
                         stat_wait <= stat_wait + 32'd2;
@@ -188,6 +203,24 @@ module doom_flash_rd #(
                             spiflash_rd_len   <= {16'd0, {1'b0, cfg_pf} + 3'd1, 5'd0};
                             stat_cmds <= stat_cmds + 32'd1;
                         end
+                    end
+                end
+                S_BURST: begin
+                    // wb_ack is high for the word before a_q. The bus shows
+                    // that word's CTI: 010 means a_q is wanted too. dq/tq
+                    // hold a_q, read at the last edge; serve it if it hits a
+                    // complete line (in a burst it is the same line).
+                    if (wb_stb && wb_cti == 3'b010 && hit_valid) begin
+                        wb_ack    <= 1'b1;
+                        wb_dat_r  <= dq;
+                        stat_hits <= stat_hits + 32'd1;
+                        a_q       <= a_q + 22'd1;
+                        fw_q      <= fill_words;
+                        ff_q      <= filling;
+                        fl_q      <= fill_line;
+                    end else begin
+                        wb_ack <= 1'b0;
+                        state  <= S_IDLE;
                     end
                 end
                 default: begin                        // S_ACK

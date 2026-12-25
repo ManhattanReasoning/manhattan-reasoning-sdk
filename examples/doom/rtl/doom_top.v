@@ -13,7 +13,7 @@
 // SPDX-License-Identifier: MIT
 module doom_top #(
     parameter CLK_HZ        = 85000000,
-    parameter RAM_BYTES     = 245760,
+    parameter RAM_BYTES     = 237568,
     parameter L2_LINES_LOG2 = 11,
     parameter L2_PREFETCH   = 1
 ) (

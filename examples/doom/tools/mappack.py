@@ -17,6 +17,10 @@ startup or level load, laid out so the engine uses it in place from flash:
     sprite frame tables (R_InitSpriteDefs result, spriteframe_t layout)
     texture table + per-texture column table (R_GetColumn single-patch
       columns resolved to WAD offsets; 0xFFFFFFFF = composite column)
+    precomposited columns: columns covered by zero or several patches,
+      composited here exactly as R_GetColumn does at run time, deduplicated,
+      textures used by the maps first, as much as fits; the column table
+      points at them like a single-patch column (offsets wrap below the WAD)
     PNAMES -> lump number table
 
 Everything is computed exactly as the engine (doomgeneric + MRW changes)
@@ -40,6 +44,7 @@ PACK_MAGIC = b"MRGPAK01"
 PACK_VERSION = 2
 PACK_CPU_ADDR = 0x20200000  # flash 0x300000
 PACK_MAX = 0x200000  # up to flash 0x4FFFFF
+WAD_CPU_ADDR = 0x20400000 + 16  # mrw_wad_base: the WAD after the MRGWAD01 header
 HDR_SIZE = 256
 ARGS_OFF = 128
 ARGS_LEN = 128
@@ -191,6 +196,47 @@ def texture_columns(wad, pnames, t):
                 single = wad.lumps[lump][0] + cofs + 3
         out.append(single if cover == 1 else 0xFFFFFFFF)
     return out
+
+
+def composite_column(wad, pnames, t, col):
+    """R_GetColumn's run-time composite (port/r_textures_mrw.c): zeroed,
+    then each covering patch's posts copied in, clipped to the height (and
+    256) exactly as R_DrawColumnInCache clips them (the source is not
+    advanced for a post that starts above the top: vanilla behaviour).
+    At least 128 bytes, as R_DrawColumn indexes up to 127."""
+    h = min(t["height"], 256)
+    buf = bytearray(max(h, 128))
+    for ox, oy, p in t["patches"]:
+        pd = wad.data(pnames[p])
+        pw = struct.unpack_from("<h", pd, 0)[0]
+        if not ox <= col < ox + pw:
+            continue
+        o = struct.unpack_from("<i", pd, 8 + 4 * (col - ox))[0]
+        while pd[o] != 0xFF:
+            n = pd[o + 1]
+            pos, count = oy + pd[o], n
+            if pos < 0:
+                count += pos
+                pos = 0
+            if pos + count > h:
+                count = h - pos
+            if count > 0:
+                buf[pos : pos + count] = pd[o + 3 : o + 3 + count]
+            o += n + 4
+    return bytes(buf)
+
+
+def map_textures(wad, texs, maps):
+    """Texture numbers the maps' sidedefs name, most-used first."""
+    use = {}
+    for mn in maps:
+        d = wad.data(wad.get(mn) + 3)  # SIDEDEFS
+        for i in range(len(d) // 30):
+            for nm in struct.unpack_from("<8s8s8s", d, 30 * i + 4):
+                t = tex_num(texs, nm)
+                if t:
+                    use[t] = use.get(t, 0) + 1
+    return sorted(use, key=lambda t: -use[t])
 
 
 def sprite_defs(wad, sprnames):
@@ -482,6 +528,8 @@ def main():
     ap.add_argument(
         "--args", default="", help="extra engine arguments (test packs only)"
     )
+    ap.add_argument("--no-precomposite", dest="precomposite", action="store_false",
+                    help="leave composite columns to the engine (smaller pack)")
     a = ap.parse_args()
 
     region = open(a.region, "rb").read()
@@ -539,10 +587,34 @@ def main():
     sdir_off = pk.add(sdir)
 
     # textures
+    allcols = [texture_columns(wad, pnames, t) for t in texs]
+    # precomposited columns, in the room left after everything below
+    rest = sum(4 * len(c) + 4 for c in allcols) + 12 * len(texs) + 2 * len(pnames) + 64
+    budget = PACK_MAX - len(pk.b) - rest if a.precomposite else 0
+    used = map_textures(wad, texs, maps)
+    order = used + [i for i in range(len(texs)) if i not in set(used)]
+    blobs = {}
+    pre_cols = 0
+    for ti in order:
+        t = texs[ti]
+        cols = allcols[ti]
+        comp = {
+            c: composite_column(wad, pnames, t, c)
+            for c, e in enumerate(cols)
+            if e == 0xFFFFFFFF
+        }
+        new = sum(len(b) for b in set(comp.values()) if b not in blobs)
+        if new > budget:
+            continue
+        for c, b in comp.items():
+            if b not in blobs:
+                blobs[b] = pk.add(b)
+                budget -= len(b)
+            cols[c] = (PACK_CPU_ADDR + blobs[b] - WAD_CPU_ADDR) & 0xFFFFFFFF
+            pre_cols += 1
     tdir = b""
     composite_cols = 0
-    for t in texs:
-        cols = texture_columns(wad, pnames, t)
+    for t, cols in zip(texs, allcols):
         composite_cols += sum(1 for c in cols if c == 0xFFFFFFFF)
         o = pk.add(struct.pack("<%dI" % len(cols), *cols))
         tdir += struct.pack(
@@ -590,6 +662,8 @@ def main():
         sprites=len(defs),
         textures=len(texs),
         composite_columns=composite_cols,
+        precomposited_columns=pre_cols,
+        precomposited_bytes=sum(len(b) for b in blobs),
         maps=stats,
         args=a.args,
     )

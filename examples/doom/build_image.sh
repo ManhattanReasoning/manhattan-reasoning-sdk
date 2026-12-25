@@ -47,7 +47,7 @@ fi
 git -C "$B/dl/doomgeneric" checkout -q "$DG_COMMIT"
 rm -rf "$E" && mkdir -p "$E/src/doom"
 while read -r f; do cp "$B/dl/doomgeneric/doomgeneric/$f" "$E/src/doom/"; done < "$HERE/engine/keep.txt"
-(cd "$E/src/doom" && patch -s -p1 < "$HERE/engine/doomgeneric.patch")
+(cd "$E/src/doom" && patch -s -p1 < "$HERE/engine/doomgeneric.patch" && patch -s -p1 < "$HERE/engine/mrw_speed.patch")
 cp -R "$HERE/engine/port" "$HERE/engine/libc" "$E/src/"
 cp "$HERE/engine/Makefile" "$E/"
 docker run --rm -v "$E:/w" -w /w "$IMAGE" make -s -j8 > "$E/make.log" 2>&1 || { tail -20 "$E/make.log"; exit 1; }

@@ -135,8 +135,29 @@ static inline byte rgb_to_332(int r, int g, int b)
     return (byte)((r3 << 5) | (g3 << 2) | b2);
 }
 
+// -framecrc: a running hash of every finished frame, printed every 256
+// frames ("[crc] frame N hash H"). A timedemo draws the same frames at any
+// clock, so two runs (say, an overclock and the rated clock) must print the
+// same hashes. Off by default: it reads the whole framebuffer each frame.
+static int frame_crc_on;
+static uint32_t frame_crc = 2166136261u;
+
+static void frame_crc_update(void)
+{
+    // the uncached alias (bit 31): the hash must not evict the data cache
+    const volatile uint32_t *p = (const volatile uint32_t *)((uintptr_t)mrw_fb | 0x80000000u);
+    uint32_t h = frame_crc;
+    int n = MRW_SCREEN_W * MRW_SCREEN_H / 4;
+    while (n--)
+        h = (h ^ *p++) * 16777619u;
+    frame_crc = h;
+    if ((frame_no & 255) == 0)
+        printf("[crc] frame %u hash %08x\n", (unsigned)frame_no, (unsigned)h);
+}
+
 void I_InitGraphics(void)
 {
+    frame_crc_on = M_CheckParm("-framecrc") > 0;
 #if MRW_DIRECT_FB
     I_VideoBuffer = (byte *)mrw_fb;
 #else
@@ -168,6 +189,8 @@ void I_FinishUpdate(void)
     }
 #endif
     mrw_frame_done(++frame_no);
+    if (frame_crc_on)
+        frame_crc_update();
     mrw_gate_frame_done(frame_no);
     mrw_stats_frame();
 }
