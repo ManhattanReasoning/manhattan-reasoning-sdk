@@ -36,7 +36,7 @@
   limitation.
 
 ### Fixed
-- The pinned build image is now mrg-sandbox `949214a50695` (Yosys 0.72,
+- The pinned build image is now mrg-sandbox `e82c39351876` (Yosys 0.72,
   nextpnr 0.11.1), the one the cloud build runs. The previous Yosys built the
   wrong circuit, with no warning, for a 2- to 4-bit signed value compared
   with a negative constant (`<`, `<=`, `>`, `>=`): the result came out
