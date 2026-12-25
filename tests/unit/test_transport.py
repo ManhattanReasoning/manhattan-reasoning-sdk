@@ -588,11 +588,21 @@ def test_moving_over_and_over_gives_up(server, transports):
 
 
 def test_4409_is_not_a_move(server, transports):
-    # Share viewers use 4409 for "channels changed"; the owner's stream never
-    # gets that, and here 4409 keeps meaning "in use": no re-send.
+    # On the owner's stream 4409 means "in use": not a move, no re-send.
     t = transports(server)
     server.close_with, server.close_times = (4409, "FPGA is busy"), 1
     with pytest.raises(ConnectionError, match="in use by another connection"):
+        t.read(0x0)
+    assert len(server.requests) == 1 and len(server.paths) == 1
+
+
+def test_4205_is_not_a_move(server, transports):
+    # 4205 is the share viewers' "channels changed" code. It should never
+    # reach the owner's stream; if a misrouted server sends it anyway, it is
+    # an ordinary lost connection: no re-send, no reconnect behind the call.
+    t = transports(server)
+    server.close_with, server.close_times = (4205, "changed: reconnect now"), 1
+    with pytest.raises(ConnectionError, match="may or may not have run"):
         t.read(0x0)
     assert len(server.requests) == 1 and len(server.paths) == 1
 
