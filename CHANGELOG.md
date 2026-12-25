@@ -31,6 +31,17 @@
   reconnects and re-sends the unanswered ones, pipelined reads included:
   `read`/`write`, `frames()` and the live view carry on. A board that stops
   answering (4503) still fails the call ("may or may not have run").
+- SystemVerilog designs can set parameters on the ECP5 primitives they
+  instantiate (for example `DP16KD #(.DATA_WIDTH_A(9))`), lifting the 0.8.1
+  limitation.
+
+### Fixed
+- The pinned build image is now mrg-sandbox `949214a50695` (Yosys 0.72,
+  nextpnr 0.11.1), the one the cloud build runs. The previous Yosys built the
+  wrong circuit, with no warning, for a 2- to 4-bit signed value compared
+  with a negative constant (`<`, `<=`, `>`, `>=`): the result came out
+  constant. Rebuild any design that does this. Large builds are also much
+  faster (place and route especially).
 
 ## 0.8.1 (2026-12-21)
 

@@ -23,7 +23,7 @@ from manhattan_reasoning_gym._local_build import SandboxUnavailableError
 #: The image this SDK release pins (the cloud build's, by digest).
 PINNED_IMAGE = (
     "ghcr.io/manhattanreasoning/mrg-sandbox@"
-    "sha256:41ca742a2bf586ad49f4c65b6a095e9f99e7838dca998e599cae86d2fa281b68"
+    "sha256:08f008a5803599bf6ba3c2ee6b505165eb36c11d83f611594349fa74bc6ab60b"
 )
 
 BIT = b"fake-bitstream" * 10
