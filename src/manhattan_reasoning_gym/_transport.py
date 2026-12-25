@@ -471,27 +471,38 @@ class WebSocketTransport:
         """Replace a socket the server closed with 4412 and re-send, in
         order, every request it hadn't answered (the server drained it, so
         none of them ran). Pipelining state is kept: replies come back in the
-        same order on the new socket."""
-        now = time.monotonic()
-        self._moves = [t for t in self._moves if now - t < _MOVE_WINDOW] + [now]
-        if len(self._moves) > _MAX_MOVES:
-            self._close_locked()
-            raise ConnectionError(
-                f"The server moved the connection to your board "
-                f"{len(self._moves)} times in {_MOVE_WINDOW:.0f}s "
-                f"(server: {exc.rcvd.reason}); giving up. Nothing unanswered "
-                "had run. Try again in a moment."
-            ) from exc
-        old, self._conn = self._conn, None
-        if old is not None:
-            old.close()
-        try:
-            self._conn = _connect(self._target, self._api_key, self._api_url)
-            for payload in self._unanswered:
-                self._conn.send(payload)
-        except BaseException:
-            self._close_locked()
-            raise
+        same order on the new socket.
+
+        The new socket may be moved too before every request has gone out
+        (two handovers back to back: the server closes it on the first
+        re-sent request). Then this moves again, within ``_MAX_MOVES``."""
+        while True:
+            now = time.monotonic()
+            self._moves = [t for t in self._moves if now - t < _MOVE_WINDOW] + [now]
+            if len(self._moves) > _MAX_MOVES:
+                self._close_locked()
+                raise ConnectionError(
+                    f"The server moved the connection to your board "
+                    f"{len(self._moves)} times in {_MOVE_WINDOW:.0f}s "
+                    f"(server: {exc.rcvd.reason}); giving up. Nothing unanswered "
+                    "had run. Try again in a moment."
+                ) from exc
+            old, self._conn = self._conn, None
+            if old is not None:
+                old.close()
+            try:
+                self._conn = _connect(self._target, self._api_key, self._api_url)
+                for payload in self._unanswered:
+                    self._conn.send(payload)
+                return
+            except websockets.exceptions.ConnectionClosed as again:
+                if not self._moved(again):
+                    self._close_locked()
+                    raise
+                exc = again
+            except BaseException:
+                self._close_locked()
+                raise
 
     def _send_locked(
         self, payload: bytes, aborts: int | None = None
@@ -513,10 +524,10 @@ class WebSocketTransport:
                 raise _aborted("this call") from exc
             if self._moved(exc):
                 # Moved (4412): reconnect, re-send what was unanswered,
-                # then this request.
-                self._move_locked(exc)
-                self._conn.send(payload)
+                # then this request (one list, so a second move mid-way
+                # re-sends this one too).
                 self._unanswered.append(payload)
+                self._move_locked(exc)
                 return self._conn
             if self._unanswered:
                 raise  # replies were owed on it: a real loss
