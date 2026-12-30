@@ -68,9 +68,16 @@ def main():
         time.sleep(0.1)
         try:
             for _ in range(5):
+                started = time.perf_counter()
+                cpu_start = time.process_time()
                 b = []
                 for reg in range(ACCEL_XOUT_H, ACCEL_XOUT_H + 14, 2):
-                    b += run(read_regs(SCL, SDA, ADDR, reg, 2))[1]
+                    acks, pair = run(read_regs(SCL, SDA, ADDR, reg, 2))
+                    if not all(acks):
+                        raise RuntimeError(f"I2C NACK reading register {reg:#04x}")
+                    b += pair
+                cpu_ms = (time.process_time() - cpu_start) * 1000
+                elapsed_ms = (time.perf_counter() - started) * 1000
                 ax, ay, az, temp, gx, gy, gz = (
                     s16(b[i], b[i + 1]) for i in range(0, 14, 2)
                 )
@@ -78,6 +85,7 @@ def main():
                     f"accel g {ax / 16384:+.3f} {ay / 16384:+.3f} {az / 16384:+.3f}"
                     f"  gyro dps {gx / 131:+7.2f} {gy / 131:+7.2f} {gz / 131:+7.2f}"
                     f"  temp {temp / 340 + 36.53:.1f} C"
+                    f"  read {elapsed_ms:.1f} ms, CPU {cpu_ms:.2f} ms/frame"
                 )
                 time.sleep(0.2)
         finally:

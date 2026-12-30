@@ -371,7 +371,9 @@ or one whose boards are all out of service, is refused before anything is
 built.
 
 Your design reaches the peripheral's pins through the user GPIO ports on
-header J39; `examples/mpu6050` reads the IMU this way.
+header J39. The [MPU-6050 example](examples/mpu6050/README.md) compares
+Python-controlled I2C with an FPGA controller that buffers timestamped
+readings for Python to collect in batches.
 
 ### Flash data for your session: `flash_image=`
 
