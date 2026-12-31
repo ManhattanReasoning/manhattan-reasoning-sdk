@@ -14,7 +14,9 @@ program **real cloud FPGAs** — all from one package.
 | `mrg.Sandbox` | run an agent in a locked container that promotes to silicon | Docker |
 | `mrg.cloud` | program + drive a real ECP5 over the cloud | API key (Docker to build locally) |
 
-> Cloud FPGA access requires an **allowlisted API key** (`mrg login`). Local
+> [Start free in your browser](https://app.manhattanreasoning.com/) with GitHub
+> or run `mrg login` from the CLI. Each month includes 15 minutes on a board
+> and 60 cloud build minutes. No payment card is required. Local
 > synth/PnR and sandboxing need only **Docker** — no toolchain to install.
 > `mrg run` also builds the bitstream on your machine with Docker; without
 > Docker it stops and says how to fix that, and builds in the cloud only when
@@ -606,8 +608,8 @@ API requests authenticate with an opaque API key sent as `X-API-Key`.
 mrg login       # prints a link: open it, click Authorize, and you're set
 ```
 
-The link opens the dashboard, where you sign in with GitHub (the allowlist is
-checked there) and approve. `mrg login` only ever talks to the Manhattan
+The link opens the dashboard, where you sign in with GitHub and authorize
+your terminal. Your first sign-in creates your account. `mrg login` only ever talks to the Manhattan
 Reasoning API, so it works in agent sandboxes, Codespaces and CI where
 github.com is out of reach. Other ways in:
 

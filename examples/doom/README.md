@@ -40,9 +40,7 @@ You need:
   `mrg run` builds the bitstream locally with it by default;
 * bash, curl, unzip, git and python3 (for `build_image.sh`);
 * the SDK: `pip install manhattan-reasoning-gym`;
-* an account with cloud board access. The boards are in beta, so your GitHub
-  account has to be on the allowlist: `mrg login` signs you in, and if your
-  account isn't approved yet it tells you where to apply (see
+* a GitHub account. Run `mrg login` to sign in and authorize your terminal (see
   [Authentication](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk#authentication-cloud-only)).
 
 Then, from the root of a clone of this repo, two commands (the first only

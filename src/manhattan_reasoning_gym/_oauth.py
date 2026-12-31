@@ -27,10 +27,8 @@ _TOKEN_URL = "https://github.com/login/oauth/access_token"
 # is public, not a secret. Override per-call via --client-id / $MRG_GITHUB_CLIENT_ID.
 DEFAULT_CLIENT_ID = "Ov23liqcHWiySNlvlK6P"
 
-# Requested scope. Access is gated by GITHUB_USER_ALLOWLIST (by username), which
-# only needs the user's login — readable with no scope. Keep this empty for least
-# privilege so the consent screen asks for nothing extra. Bump to "read:org" only
-# if you later switch to org-membership gating.
+# The server verifies the public login and numeric GitHub ID. Neither
+# requires additional OAuth scopes.
 DEFAULT_SCOPE = ""
 
 
