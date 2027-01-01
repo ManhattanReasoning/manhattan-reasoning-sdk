@@ -5,7 +5,15 @@ description: Use for Manhattan Reasoning Gym (MRG) FPGA workflows, Amaranth Wish
 
 ## Prepare
 
-Use the MRG CLI directly. For a requested hardware demo, use the SDK multiply-accumulate
+Use the MRG CLI directly. Honor the user's build preference. For a first run
+without Docker, offer a cloud build and explain that it spends cloud minutes
+and board time. Prefer local builds for repeated experiments when Docker
+is ready. Cloud runs only require the SDK and an authenticated account.
+If quota runs out, offer local compilation, the monthly reset, or the
+[Membership page](https://app.manhattanreasoning.com/#/membership)
+for available packs. Board time is separate. Leave purchases to the user.
+
+For a requested hardware demo, use the SDK multiply-accumulate
 [example](https://github.com/ManhattanReasoning/manhattan-reasoning-sdk/tree/v0.9.0/examples)
 with app.py and design.py together. Inspect both files. Verify the hardware returns
 27 for 3 × 4 + 3 × 5. Report the actual readback and confirm release with `mrg status`.
