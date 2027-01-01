@@ -830,3 +830,21 @@ what's hidden. Every HTTP `app.read()`/`app.write()` is its own `run` job, so
 `--type all` is mostly those. `-n N` shows more and `--all` shows everything.
 `--json` is always the raw, unfiltered server response.
 JSON output retains the API response shape without adding computed duration fields.
+
+### Codex and Claude Code
+
+Both plugins share one skill and use the CLI on PATH. From the SDK checkout
+run the pair for your client, then restart it in your hardware project.
+
+```sh
+# Codex
+codex plugin marketplace add "$PWD"
+codex plugin add mrg@manhattan-reasoning
+
+# Claude Code
+claude plugin marketplace add "$PWD"
+claude plugin install mrg@manhattan-reasoning
+```
+
+Try “Use MRG to build my first FPGA design.” Local builds require Docker.
+Cloud builds and board time use your account quota.

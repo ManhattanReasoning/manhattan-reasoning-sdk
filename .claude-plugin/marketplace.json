@@ -1,0 +1,5 @@
+{
+  "name": "manhattan-reasoning",
+  "owner": {"name": "Manhattan Reasoning"},
+  "plugins": [{"name": "mrg", "source": "./plugins/mrg"}]
+}
