@@ -7,9 +7,15 @@
     "displayName": "Manhattan Reasoning Gym",
     "shortDescription": "Run FPGA builds and interpret timing and resource reports.",
     "defaultPrompt": [
-      "Build my first FPGA design",
-      "Compare two hardware implementations",
-      "Run a hardware accelerator on a real FPGA"
-    ]
+      "Check my MRG setup without starting a build.",
+      "Build my design locally and report timing and resource use.",
+      "Run the MRG cloud MAC demo and verify register readback."
+    ],
+    "developerName": "Manhattan Reasoning",
+    "websiteURL": "https://manhattanreasoning.com",
+    "brandColor": "#0072FF",
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png",
+    "longDescription": "Build ECP5 FPGA designs with the MRG CLI. Check your setup, compare timing and resource use, or run a register test on a real FPGA. Local builds use Docker. Cloud builds and board sessions require an MRG account and consume separate quotas."
   }
 }
