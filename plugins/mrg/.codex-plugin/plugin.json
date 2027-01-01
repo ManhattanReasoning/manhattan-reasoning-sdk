@@ -1,0 +1,15 @@
+{
+  "name": "mrg",
+  "version": "0.1.0",
+  "description": "Design, synthesize and evaluate ECP5 gateware with Manhattan Reasoning Gym.",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Manhattan Reasoning Gym",
+    "shortDescription": "Run FPGA builds and interpret timing and resource reports.",
+    "defaultPrompt": [
+      "Build my first FPGA design",
+      "Compare two hardware implementations",
+      "Run a hardware accelerator on a real FPGA"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "manhattan-reasoning",
+  "interface": {"displayName": "Manhattan Reasoning"},
+  "plugins": [{
+    "name": "mrg",
+    "source": {"source": "local", "path": "./plugins/mrg"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Developer Tools"
+  }]
+}

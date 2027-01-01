@@ -1,0 +1,7 @@
+{
+  "author": {"name": "Manhattan Reasoning"},
+  "network": {"hosts": ["api.manhattanreasoning.com", "ghcr.io"]},
+  "name": "mrg",
+  "description": "Design, synthesize and evaluate ECP5 gateware with Manhattan Reasoning Gym.",
+  "version": "0.1.0"
+}
